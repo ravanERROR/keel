@@ -46,6 +46,10 @@ Open Eva and try the Austin Java role. Priya Nair should rank first. People miss
 
 An unknown token returns `invalid_token`. The extension shows that message instead of saving.
 
+## Test on LinkedIn
+
+Open a public LinkedIn profile URL matching `https://www.linkedin.com/in/<profile>/`. The extension reads the name, headline/title, location, and visible skills, then shows the normal editable review panel. No LinkedIn login, contact reveal, or private profile access is performed. LinkedIn may change its page markup, so verify the extracted fields before saving.
+
 ## Update the extension
 
 The popup checks GitHub releases every six hours and shows when a newer version is available.

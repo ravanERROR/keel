@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Keel Assist",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Review or auto-save parsed candidate profiles from job boards directly to Keel.",
   "permissions": ["storage", "alarms"],
   "host_permissions": [
@@ -16,7 +16,8 @@
     "http://*.keelpavan.com/*",
     "http://keelpavan.com/*",
     "https://*.indeed.com/*",
-    "https://*.naukri.com/*"
+    "https://*.naukri.com/*",
+    "https://*.linkedin.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -47,7 +48,9 @@
         "https://resumes.indeed.com/*",
         "https://*.naukri.com/profile/*",
         "https://*.naukri.com/candidate/*",
-        "https://resumes.naukri.com/*"
+        "https://resumes.naukri.com/*",
+        "https://*.linkedin.com/in/*",
+        "https://linkedin.com/in/*"
       ],
       "js": ["extractors.js", "content.js"],
       "run_at": "document_idle"

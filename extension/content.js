@@ -251,7 +251,7 @@
   // Initial check on load
   initKeelAssist();
 
-  // Handle SPA / pushState navigation (e.g. Indeed / Naukri candidate browsing without full reload)
+  // Handle SPA / pushState navigation (e.g. LinkedIn, Indeed, or Naukri candidate browsing without full reload)
   let lastUrl = location.href;
   const observer = new MutationObserver(() => {
     if (location.href !== lastUrl) {

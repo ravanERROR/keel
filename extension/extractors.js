@@ -147,6 +147,51 @@ globalThis.KEEL_EXTRACTORS = [
     },
   },
   {
+    id: "linkedin",
+    extract(document) {
+      if (!location.hostname.endsWith("linkedin.com")) return null;
+      if (!/^\/in\/[^/]+/i.test(location.pathname)) return null;
+
+      const container = document.querySelector("main") || document.body;
+      const fullName = firstText(container, [
+        "h1.text-heading-xlarge",
+        "h1[class*=\"text-heading\"]",
+        ".pv-text-details__left-panel h1",
+        "main h1"
+      ]);
+      if (!fullName) return null;
+
+      const title = firstText(container, [
+        ".text-body-medium.break-words",
+        ".pv-text-details__left-panel .text-body-medium",
+        ".top-card-layout__headline"
+      ]) || "Candidate";
+
+      const locationVal = firstText(container, [
+        ".text-body-small.inline.t-black--light.break-words",
+        ".pv-text-details__left-panel .text-body-small",
+        ".top-card-layout__first-subline"
+      ]);
+
+      const skills = collectText(container, "#skills .pv-skill-category-entity__name, .pvs-list__item .t-bold span[aria-hidden=true], .pv-skill-category-entity__name, [data-field=\"skill_name\"]", 15);
+      const idPart = location.pathname.split("/").filter(Boolean).at(-1) || hashString(fullName + locationVal);
+      const email = extractEmail(container) || `linkedin-${idPart}@relay.linkedin.com`;
+      const phone = extractPhone(container) || "0000000000";
+
+      return {
+        board: "linkedin",
+        fullName,
+        email,
+        phone,
+        title,
+        source: "LinkedIn",
+        profileUrl: `https://${location.hostname}${location.pathname}`,
+        skills,
+        location: locationVal,
+      };
+    },
+  },
+  {
     id: "naukri",
     extract(document) {
       if (!location.hostname.includes("naukri.com")) return null;
