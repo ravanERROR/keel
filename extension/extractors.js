@@ -44,12 +44,6 @@ function extractPhone(root) {
   return match ? match[0].trim() : "";
 }
 
-function relayPhone(profileId) {
-  const hash = hashString(profileId).replace(/[^0-9]/g, "");
-  const suffix = (hash || "0").slice(-7).padStart(7, "0");
-  return `900${suffix}`;
-}
-
 function hashString(str) {
   let hash = 0;
   for (let i = 0; i < str.length; i++) {
@@ -67,6 +61,7 @@ globalThis.KEEL_EXTRACTORS = [
       if (!profile) return null;
       return {
         board: "sample-board",
+        externalId: location.href,
         fullName: profile.getAttribute("data-name") || "",
         email: profile.getAttribute("data-email") || "",
         phone: profile.getAttribute("data-phone") || "",
@@ -83,14 +78,16 @@ globalThis.KEEL_EXTRACTORS = [
     extract(document) {
       const profile = document.querySelector(".harbor-profile");
       if (!profile) return null;
+      const profileUrl = text(profile, ".harbor-url") || location.href;
       return {
         board: "harbor",
+        externalId: profileUrl,
         fullName: text(profile, ".harbor-name"),
         email: text(profile, ".harbor-email"),
         phone: text(profile, ".harbor-phone"),
         title: text(profile, ".harbor-title"),
         source: "Harbor listings",
-        profileUrl: text(profile, ".harbor-url") || location.href,
+        profileUrl,
         skills: text(profile, ".harbor-skills"),
         location: text(profile, ".harbor-location"),
       };
@@ -132,15 +129,10 @@ globalThis.KEEL_EXTRACTORS = [
       let phone = firstText(container, ['[data-testid="candidate-phone"]', '.contact-phone']) || extractPhone(container);
 
       const idPart = location.pathname.split("/").filter(Boolean).pop() || hashString(fullName + locationVal);
-      if (!email || !email.includes("@")) {
-        email = `indeed-${idPart}@relay.indeed.com`;
-      }
-      if (!phone || phone.replace(/\D/g, "").length < 7) {
-        phone = relayPhone(`indeed-${idPart}`);
-      }
 
       return {
         board: "indeed",
+        externalId: idPart,
         fullName,
         email,
         phone,
@@ -209,17 +201,18 @@ globalThis.KEEL_EXTRACTORS = [
       const pathParts = location.pathname.split("/").filter(Boolean);
       const recruiterProfileIndex = pathParts.findIndex((part) => part === "profile");
       const idPart = (recruiterProfileIndex >= 0 ? pathParts[recruiterProfileIndex + 1] : "") || pathParts.at(-1) || hashString(resolvedFullName + locationVal);
-      const email = extractEmail(container) || `linkedin-${idPart}@relay.linkedin.com`;
-      const phone = extractPhone(container) || relayPhone(`linkedin-${idPart}`);
+      const email = extractEmail(container);
+      const phone = extractPhone(container);
 
       return {
         board: "linkedin",
+        externalId: idPart,
         fullName: resolvedFullName,
         email,
         phone,
         title,
         source: isTalentProfile ? "LinkedIn Recruiter" : "LinkedIn",
-        profileUrl: `https://${location.hostname}${location.pathname}${location.search || ""}`,
+        profileUrl: `${location.origin}${location.pathname}`,
         skills,
         location: locationVal,
       };
@@ -263,15 +256,10 @@ globalThis.KEEL_EXTRACTORS = [
       let phone = firstText(container, ['.phone', '.mobile', '[data-qa="phone"]', '.user-phone']) || extractPhone(container);
 
       const idPart = location.pathname.split("/").filter(Boolean).pop() || hashString(fullName + locationVal);
-      if (!email || !email.includes("@")) {
-        email = `naukri-${idPart}@candidates.naukri.com`;
-      }
-      if (!phone || phone.replace(/\D/g, "").length < 7) {
-        phone = relayPhone(`naukri-${idPart}`);
-      }
 
       return {
         board: "naukri",
+        externalId: idPart,
         fullName,
         email,
         phone,

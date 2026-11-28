@@ -73,6 +73,22 @@ test("a different first name with the same surname is not a fuzzy duplicate", ()
   assert.equal(hit, null);
 });
 
+test("the same external profile ID is a duplicate", () => {
+  const incoming = {
+    fullName: "Jane Doe",
+    email: "",
+    phone: "",
+    profileUrl: "https://www.linkedin.com/in/jane-doe/",
+    externalId: "jane-doe",
+    source: "LinkedIn",
+  };
+  const existing = [{ ...incoming, externalId: "jane-doe" }];
+  assert.deepEqual(findDuplicate(incoming, existing), {
+    record: existing[0],
+    reason: "external_id",
+  });
+});
+
 test("a new person is not a duplicate", () => {
   const hit = findDuplicate(
     {

@@ -1,5 +1,7 @@
 (function () {
   let currentHost = null;
+  let lastProfileName = "";
+  let navTimer = null;
 
   function runExtractor() {
     const extractors = globalThis.KEEL_EXTRACTORS || [];
@@ -12,18 +14,30 @@
     return null;
   }
 
-  function initKeelAssist() {
+  function removePanel() {
+    currentHost?.remove();
+    currentHost = null;
+  }
+
+  function initKeelAssist(attempt = 0) {
     const extracted = runExtractor();
-    if (!extracted) return;
+    if (!extracted || extracted.fullName === lastProfileName) {
+      if (attempt < 5) {
+        navTimer = setTimeout(() => initKeelAssist(attempt + 1), 800);
+        return;
+      }
+      if (!extracted) return;
+    }
+
+    const maybeStale = extracted.fullName === lastProfileName;
+    lastProfileName = extracted.fullName;
 
     // Hide placeholder missing banner if present
     const missing = document.getElementById("keel-extension-missing");
     if (missing) missing.hidden = true;
 
     // Avoid duplicate panel injection
-    if (currentHost && document.body.contains(currentHost)) {
-      currentHost.remove();
-    }
+    removePanel();
 
     const host = document.createElement("div");
     host.id = "keel-assist-host";
@@ -176,6 +190,8 @@
       tokenErrorBox.style.display = "none";
     }
 
+    const sessionKey = `keel_autosaved_${extracted.board}_${extracted.externalId}`;
+
     function executeSave(isAuto = false) {
       const profile = {
         fullName: shadow.getElementById("name").value,
@@ -185,6 +201,7 @@
         notes: shadow.getElementById("notes").value,
         skills: shadow.getElementById("skills").value,
         location: shadow.getElementById("location").value,
+        externalId: extracted.externalId,
         source: extracted.source,
         profileUrl: extracted.profileUrl,
       };
@@ -215,12 +232,14 @@
           }
           return;
         }
+        sessionStorage.setItem(sessionKey, "1");
         const alert = response.alert || response.ledger?.alert ? " Credit alert: balance is at threshold." : "";
         if (response.outcome === "duplicate") {
           const reasons = {
             email: "email",
             phone: "phone",
             name_url: "name and profile",
+            external_id: "the LinkedIn profile ID",
             fuzzy_name: "a very similar name",
           };
           const prefix = isAuto ? "⚡ Auto-check: " : "";
@@ -236,14 +255,13 @@
 
     // Check if Auto-Save is enabled
     chrome.storage.local.get({ autoSave: false }, (stored) => {
-      if (stored.autoSave) {
-        const sessionKey = `keel_autosaved_${extracted.profileUrl}`;
-        if (!sessionStorage.getItem(sessionKey)) {
-          sessionStorage.setItem(sessionKey, "1");
-          executeSave(true);
-        } else {
-          status.textContent = "⚡ Already auto-saved in this tab session.";
-        }
+      if (!stored.autoSave) return;
+      if (maybeStale) {
+        status.textContent = "Check that these details match this profile, then save.";
+      } else if (sessionStorage.getItem(sessionKey)) {
+        status.textContent = "⚡ Already auto-saved in this tab session.";
+      } else {
+        executeSave(true);
       }
     });
   }
@@ -256,7 +274,9 @@
   const observer = new MutationObserver(() => {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
-      setTimeout(initKeelAssist, 600);
+      clearTimeout(navTimer);
+      removePanel();
+      navTimer = setTimeout(initKeelAssist, 800);
     }
   });
   observer.observe(document, { subtree: true, childList: true });

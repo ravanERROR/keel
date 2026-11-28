@@ -3,9 +3,11 @@ export type Identity = {
   phone: string;
   fullName: string;
   profileUrl: string;
+  externalId?: string;
+  source?: string;
 };
 
-export type DuplicateReason = "email" | "phone" | "name_url" | "fuzzy_name";
+export type DuplicateReason = "email" | "phone" | "external_id" | "name_url" | "fuzzy_name";
 
 export function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
@@ -77,6 +79,19 @@ export function findDuplicate<T extends Identity>(
   const phone = normalizePhone(incoming.phone);
   const name = normalizeName(incoming.fullName);
   const url = normalizeUrl(incoming.profileUrl);
+  const externalId = (incoming.externalId ?? "").trim();
+
+  if (externalId) {
+    for (const record of existing) {
+      const candidate = record as T & { externalId?: string; source?: string };
+      if (
+        candidate.externalId?.trim() === externalId &&
+        (!incoming.source || !candidate.source || candidate.source === incoming.source)
+      ) {
+        return { record, reason: "external_id" };
+      }
+    }
+  }
 
   if (email) {
     for (const record of existing) {

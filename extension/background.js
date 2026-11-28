@@ -1,5 +1,8 @@
 const GITHUB_REPOSITORY = "ravanERROR/keel";
 const UPDATE_ALARM = "keel-update-check";
+const DEFAULT_API_BASE = "http://127.0.0.1:4187";
+const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 15000;
 
 function normalizeVersion(version) {
   return String(version || "")
@@ -23,25 +26,31 @@ function isNewerVersion(latest, current) {
 }
 
 async function checkForUpdate(force = false) {
+  const currentVersion = chrome.runtime.getManifest().version;
+
   if (!force) {
     const cached = await chrome.storage.local.get({ updateCheck: null });
+    const check = cached.updateCheck;
     if (
-      cached.updateCheck?.checkedAt &&
-      Date.now() - cached.updateCheck.checkedAt < 6 * 60 * 60 * 1000
+      check?.checkedAt &&
+      check.result?.currentVersion === currentVersion &&
+      Date.now() - check.checkedAt < SIX_HOURS_MS
     ) {
-      return cached.updateCheck.result;
+      return check.result;
     }
   }
 
   try {
     const response = await fetch(
       `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest`,
-      { headers: { accept: "application/vnd.github+json" } },
+      {
+        headers: { accept: "application/vnd.github+json" },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      },
     );
     if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
 
     const release = await response.json();
-    const currentVersion = chrome.runtime.getManifest().version;
     const latestVersion = String(release.tag_name || release.name || "").replace(/^v/i, "");
     const result = {
       currentVersion,
@@ -55,24 +64,28 @@ async function checkForUpdate(force = false) {
     return result;
   } catch (error) {
     return {
-      currentVersion: chrome.runtime.getManifest().version,
+      currentVersion,
       error: error instanceof Error ? error.message : "Update check failed",
     };
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+function scheduleUpdateCheck() {
   chrome.alarms.create(UPDATE_ALARM, { periodInMinutes: 6 * 60 });
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  scheduleUpdateCheck();
   checkForUpdate(true);
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  chrome.alarms.create(UPDATE_ALARM, { periodInMinutes: 6 * 60 });
+  scheduleUpdateCheck();
   checkForUpdate(false);
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === UPDATE_ALARM) checkForUpdate(false);
+  if (alarm.name === UPDATE_ALARM) checkForUpdate(true);
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -95,11 +108,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 async function capture(profile) {
   const stored = await chrome.storage.local.get({
-    apiBase: "http://127.0.0.1:4187",
+    apiBase: DEFAULT_API_BASE,
     token: "",
   });
   const token = String(stored.token || "").trim();
-  const apiBase = String(stored.apiBase || "http://127.0.0.1:4187").replace(/\/$/, "");
+  const apiBase = String(stored.apiBase || DEFAULT_API_BASE).trim().replace(/\/+$/, "");
   if (!token) {
     return {
       ok: false,
@@ -115,6 +128,7 @@ async function capture(profile) {
       authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(profile),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   let body = null;
@@ -128,6 +142,14 @@ async function capture(profile) {
       ok: false,
       error: "network",
       message: `The desk returned ${response.status} with no JSON.`,
+    };
+  }
+  if (!response.ok) {
+    return {
+      ...body,
+      ok: false,
+      error: body.error || "http",
+      message: body.message || `The desk returned ${response.status}.`,
     };
   }
   return body;

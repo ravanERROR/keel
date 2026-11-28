@@ -23,6 +23,7 @@ export type CandidateRecord = {
   notes: string;
   skills: string;
   location: string;
+  externalId?: string;
   companyId: string;
   createdAt: number;
 };
@@ -172,6 +173,7 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     notes: (input.notes ?? "").trim().slice(0, 4000),
     skills: (input.skills ?? "").trim().slice(0, 500),
     location: (input.location ?? "").trim().slice(0, 120),
+    externalId: (input.externalId ?? "").trim().slice(0, 300),
     companyId: recruiter.companyId,
     createdAt: now,
   };

@@ -10,12 +10,13 @@ export function parseProfile(body: unknown): CaptureInput | string {
   const title = stringField(record.title);
   const source = stringField(record.source);
   const profileUrl = stringField(record.profileUrl);
+  const externalId = stringField(record.externalId);
 
-  if (!fullName || !email || !phone || !title || !source || !profileUrl) {
-    return "Name, email, phone, title, source, and profile URL are required.";
+  if (!fullName || !title || !source || !profileUrl) {
+    return "Name, title, source, and profile URL are required.";
   }
-  if (!email.includes("@")) return "Email needs an @.";
-  if (normalizePhone(phone).length < 7) return "Phone needs at least 7 digits.";
+  if (email && !email.includes("@")) return "Email needs an @.";
+  if (phone && normalizePhone(phone).length < 7) return "Phone needs at least 7 digits.";
   try {
     const url = new URL(profileUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
@@ -28,7 +29,7 @@ export function parseProfile(body: unknown): CaptureInput | string {
   const notes = stringField(record.notes).slice(0, 4000);
   const skills = stringField(record.skills).slice(0, 500);
   const location = stringField(record.location).slice(0, 120);
-  return { fullName, email, phone, title, source, profileUrl, notes, skills, location };
+  return { fullName, email, phone, title, source, profileUrl, externalId, notes, skills, location };
 }
 
 function stringField(value: unknown) {
