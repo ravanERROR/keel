@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Keel Assist",
-  "version": "0.4.0",
+  "version": "0.4.2",
   "description": "Review or auto-save parsed candidate profiles from job boards directly to Keel.",
   "permissions": ["storage", "alarms"],
   "host_permissions": [
