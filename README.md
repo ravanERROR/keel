@@ -48,7 +48,7 @@ An unknown token returns `invalid_token`. The extension shows that message inste
 
 ## Test on LinkedIn
 
-Open a public LinkedIn profile URL matching `https://www.linkedin.com/in/<profile>/`. The extension reads the name, headline/title, location, and visible skills, then shows the normal editable review panel. No LinkedIn login, contact reveal, or private profile access is performed. LinkedIn may change its page markup, so verify the extracted fields before saving.
+Open a public LinkedIn profile URL matching `https://www.linkedin.com/in/<profile>/` or a LinkedIn Recruiter Talent Hub URL matching `/talent/hire/<project>/discover/recruiterSearch/profile/<id>`. The extension reads the visible name, headline/title, location, and skills, then shows the normal editable review panel. No LinkedIn login, contact reveal, or private profile access is performed. LinkedIn may change its page markup, so verify the extracted fields before saving.
 
 ## Update the extension
 

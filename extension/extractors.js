@@ -156,42 +156,70 @@ globalThis.KEEL_EXTRACTORS = [
     id: "linkedin",
     extract(document) {
       if (!location.hostname.endsWith("linkedin.com")) return null;
-      if (!/^\/in\/[^/]+/i.test(location.pathname)) return null;
+      const isPublicProfile = /^\/in\/[^/]+/i.test(location.pathname);
+      const isTalentProfile = /^\/talent\/hire\/[^/]+\/discover\/recruiterSearch\/profile\/[^/]+/i.test(location.pathname);
+      if (!isPublicProfile && !isTalentProfile) return null;
 
       const container = document.querySelector("main") || document.body;
       const fullName = firstText(container, [
         "h1.text-heading-xlarge",
         "h1[class*=\"text-heading\"]",
         ".pv-text-details__left-panel h1",
+        "[data-test-recruiter-profile-name]",
+        "[class*=\"profile-name\"] h1",
+        "[class*=\"profile-name\"]",
         "main h1"
       ]);
-      if (!fullName) return null;
+
+      let pageTitleName = "";
+      let pageTitleHeadline = "";
+      let pageTitleLocation = "";
+      if (isTalentProfile) {
+        const titleParts = String(document.title || "")
+          .replace(/\s*[-|]\s*LinkedIn.*$/i, "")
+          .split(/\s+-\s+/)
+          .map((part) => part.trim())
+          .filter(Boolean);
+        pageTitleName = titleParts[0] || "";
+        pageTitleHeadline = titleParts[1] || "";
+        pageTitleLocation = titleParts[2] || "";
+      }
+
+      const resolvedFullName = fullName || pageTitleName;
+      if (!resolvedFullName) return null;
 
       const title = firstText(container, [
         ".text-body-medium.break-words",
         ".pv-text-details__left-panel .text-body-medium",
-        ".top-card-layout__headline"
-      ]) || "Candidate";
+        ".top-card-layout__headline",
+        "[data-test-recruiter-profile-headline]",
+        "[class*=\"profile-headline\"]",
+        "[class*=\"headline\"]"
+      ]) || pageTitleHeadline || "Candidate";
 
       const locationVal = firstText(container, [
         ".text-body-small.inline.t-black--light.break-words",
         ".pv-text-details__left-panel .text-body-small",
-        ".top-card-layout__first-subline"
-      ]);
+        ".top-card-layout__first-subline",
+        "[data-test-recruiter-profile-location]",
+        "[class*=\"profile-location\"]"
+      ]) || pageTitleLocation;
 
       const skills = collectText(container, "#skills .pv-skill-category-entity__name, .pvs-list__item .t-bold span[aria-hidden=true], .pv-skill-category-entity__name, [data-field=\"skill_name\"]", 15);
-      const idPart = location.pathname.split("/").filter(Boolean).at(-1) || hashString(fullName + locationVal);
+      const pathParts = location.pathname.split("/").filter(Boolean);
+      const recruiterProfileIndex = pathParts.findIndex((part) => part === "profile");
+      const idPart = (recruiterProfileIndex >= 0 ? pathParts[recruiterProfileIndex + 1] : "") || pathParts.at(-1) || hashString(resolvedFullName + locationVal);
       const email = extractEmail(container) || `linkedin-${idPart}@relay.linkedin.com`;
       const phone = extractPhone(container) || relayPhone(`linkedin-${idPart}`);
 
       return {
         board: "linkedin",
-        fullName,
+        fullName: resolvedFullName,
         email,
         phone,
         title,
-        source: "LinkedIn",
-        profileUrl: `https://${location.hostname}${location.pathname}`,
+        source: isTalentProfile ? "LinkedIn Recruiter" : "LinkedIn",
+        profileUrl: `https://${location.hostname}${location.pathname}${location.search || ""}`,
         skills,
         location: locationVal,
       };
