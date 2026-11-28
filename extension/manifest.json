@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "name": "Keel Assist",
+  "version": "0.4.0",
+  "description": "Review or auto-save parsed candidate profiles from job boards directly to Keel.",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": [
+    "http://127.0.0.1:4187/*",
+    "http://localhost:4187/*",
+    "http://*/*",
+    "https://*/*",
+    "https://*.trycloudflare.com/*",
+    "https://*.keelpavan.com/*",
+    "https://keelpavan.com/*",
+    "https://api.github.com/*",
+    "http://*.keelpavan.com/*",
+    "http://keelpavan.com/*",
+    "https://*.indeed.com/*",
+    "https://*.naukri.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Keel Assist"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1:4187/board/*",
+        "http://localhost:4187/board/*",
+        "http://127.0.0.1:4187/listings/*",
+        "http://localhost:4187/listings/*",
+        "http://*/board/*",
+        "http://*/listings/*",
+        "https://*.trycloudflare.com/board/*",
+        "https://*.trycloudflare.com/listings/*",
+        "https://*.keelpavan.com/board/*",
+        "https://*.keelpavan.com/listings/*",
+        "http://*.keelpavan.com/board/*",
+        "http://*.keelpavan.com/listings/*",
+        "https://*.indeed.com/resumes/*",
+        "https://*.indeed.com/resume/*",
+        "https://*.indeed.com/hire/*",
+        "https://*.indeed.com/candidate/*",
+        "https://resumes.indeed.com/*",
+        "https://*.naukri.com/profile/*",
+        "https://*.naukri.com/candidate/*",
+        "https://resumes.naukri.com/*"
+      ],
+      "js": ["extractors.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

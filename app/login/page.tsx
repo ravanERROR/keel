@@ -1,0 +1,73 @@
+import { Ship } from "lucide-react";
+import { redirect } from "next/navigation";
+import { loginAction } from "@/lib/actions";
+import { getCurrentUser } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const user = await getCurrentUser();
+  if (user) redirect("/desk");
+  const { error } = await searchParams;
+
+  return (
+    <div className="flex min-h-screen items-center justify-center px-4 py-12">
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+            <Ship className="size-4" />
+            Keel
+          </div>
+          <CardTitle className="text-xl">Northwind Staffing desk</CardTitle>
+          <CardDescription>
+            Sign in to capture profiles from the sample board and stop a duplicate from spending a credit.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form action={loginAction} className="flex flex-col gap-4">
+            {error === "credentials" ? (
+              <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                That email or password does not match the Northwind desk.
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="username"
+                defaultValue="rina@northwind.example"
+                required
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                defaultValue="keel-demo"
+                required
+              />
+            </div>
+            <Button type="submit" className="h-9">
+              Sign in
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Admin: rina@northwind.example / keel-demo. Recruiter: dev@northwind.example / keel-demo.
+              Both share the Northwind candidate list. Credits are separate.
+            </p>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

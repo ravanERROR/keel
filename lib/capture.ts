@@ -1,0 +1,210 @@
+import "server-only";
+
+import { randomUUID } from "node:crypto";
+import { findDuplicate, type DuplicateReason, type Identity } from "./dedup";
+import { getMongoDb } from "./db";
+
+export type CaptureInput = Identity & {
+  title: string;
+  source: string;
+  notes?: string;
+  skills?: string;
+  location?: string;
+};
+
+export type CandidateRecord = {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  title: string;
+  source: string;
+  profileUrl: string;
+  notes: string;
+  skills: string;
+  location: string;
+  companyId: string;
+  createdAt: number;
+};
+
+export type LedgerRecord = {
+  balance: number;
+  used: number;
+  saved: number;
+  threshold: number;
+  alert: boolean;
+};
+
+export type CaptureResult =
+  | {
+      outcome: "saved" | "duplicate";
+      reason?: DuplicateReason;
+      candidate: CandidateRecord;
+      ledger: LedgerRecord;
+    }
+  | {
+      outcome: "no_credits";
+      ledger: LedgerRecord;
+    };
+
+function mergeNotes(existing: string, incoming: string | undefined) {
+  const next = (incoming ?? "").trim().slice(0, 4000);
+  if (!next || existing.includes(next)) return existing;
+  return existing ? `${existing}\n${next}` : next;
+}
+
+async function readLedger(userId: string): Promise<LedgerRecord> {
+  const db = await getMongoDb();
+  const row = await db.collection("recruiterLedgers").findOne({ userId });
+  if (!row) throw new Error("Recruiter credit ledger is missing.");
+  return {
+    balance: row.balance,
+    used: row.used,
+    saved: row.saved,
+    threshold: row.alertThreshold,
+    alert: row.balance <= row.alertThreshold,
+  };
+}
+
+export async function listCandidates(companyId: string): Promise<CandidateRecord[]> {
+  const db = await getMongoDb();
+  return db.collection<CandidateRecord>("candidates")
+    .find({ companyId })
+    .sort({ createdAt: -1 })
+    .toArray();
+}
+
+export async function getRecruiterLedger(userId: string) {
+  return readLedger(userId);
+}
+
+export async function listTeam(companyId: string) {
+  const db = await getMongoDb();
+  const users = await db.collection("users").find({ companyId }).toArray();
+  const team = await Promise.all(users.map(async (user) => ({
+    id: String(user.id),
+    email: String(user.email),
+    name: String(user.name),
+    role: String(user.role),
+    companyId: String(user.companyId),
+    apiToken: String(user.apiToken ?? ""),
+    ledger: await readLedger(String(user.id)),
+  })));
+  return team.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function getCompany(companyId: string) {
+  const db = await getMongoDb();
+  const company = await db.collection("companies").findOne({ id: companyId });
+  if (!company) throw new Error("Company is missing.");
+  return company as unknown as { id: string; name: string; webhookUrl: string; webhookSecret: string };
+}
+
+export async function latestDelivery(companyId: string) {
+  const db = await getMongoDb();
+  return db.collection("webhookDeliveries")
+    .find({ companyId })
+    .sort({ createdAt: -1 })
+    .limit(1)
+    .next();
+}
+
+export async function findUserByToken(token: string) {
+  const db = await getMongoDb();
+  return db.collection("users").findOne({ apiToken: token });
+}
+
+export async function captureProfile(userId: string, input: CaptureInput): Promise<CaptureResult> {
+  const db = await getMongoDb();
+  const users = db.collection("users");
+  const candidates = db.collection<CandidateRecord>("candidates");
+  const captures = db.collection("captures");
+  const ledgers = db.collection("recruiterLedgers");
+
+  const recruiter = await users.findOne({ id: userId });
+  if (!recruiter) throw new Error("Recruiter is missing.");
+  const existing = await listCandidates(recruiter.companyId);
+  const duplicate = findDuplicate(input, existing);
+  const now = Date.now();
+
+  if (duplicate) {
+    const notes = mergeNotes(duplicate.record.notes, input.notes);
+    const skills = duplicate.record.skills.trim() ? duplicate.record.skills : (input.skills ?? "").trim();
+    const location = duplicate.record.location.trim()
+      ? duplicate.record.location
+      : (input.location ?? "").trim();
+
+    await candidates.updateOne(
+      { id: duplicate.record.id },
+      { $set: { notes, skills, location } },
+    );
+    await captures.insertOne({
+      id: randomUUID(),
+      candidateId: duplicate.record.id,
+      outcome: "duplicate",
+      reason: duplicate.reason,
+      userId,
+      createdAt: now,
+    });
+    await ledgers.updateOne({ userId }, { $inc: { saved: 1 } });
+
+    return {
+      outcome: "duplicate",
+      reason: duplicate.reason,
+      candidate: { ...duplicate.record, notes, skills, location },
+      ledger: await readLedger(userId),
+    };
+  }
+
+  const current = await readLedger(userId);
+  if (current.balance < 1) {
+    return { outcome: "no_credits", ledger: current };
+  }
+
+  const candidate: CandidateRecord = {
+    id: randomUUID(),
+    fullName: input.fullName.trim(),
+    email: input.email.trim(),
+    phone: input.phone.trim(),
+    title: input.title.trim(),
+    source: input.source.trim(),
+    profileUrl: input.profileUrl.trim(),
+    notes: (input.notes ?? "").trim().slice(0, 4000),
+    skills: (input.skills ?? "").trim().slice(0, 500),
+    location: (input.location ?? "").trim().slice(0, 120),
+    companyId: recruiter.companyId,
+    createdAt: now,
+  };
+
+  await candidates.insertOne(candidate);
+  await captures.insertOne({
+    id: randomUUID(),
+    candidateId: candidate.id,
+    outcome: "saved",
+    reason: null,
+    userId,
+    createdAt: now,
+  });
+  await ledgers.updateOne({ userId }, { $inc: { balance: -1, used: 1 } });
+
+  return { outcome: "saved", candidate, ledger: await readLedger(userId) };
+}
+
+export async function recentCaptures(companyId: string, limit = 8) {
+  const db = await getMongoDb();
+  const users = await db.collection("users").find({ companyId }).toArray();
+  const names = new Map(users.map((user) => [user.id, user.name]));
+  const people = await listCandidates(companyId);
+  const candidateIds = new Set(people.map((person) => person.id));
+  const captures = await db.collection("captures")
+    .find({ candidateId: { $in: [...candidateIds] } })
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .toArray();
+
+  return captures.map((capture) => ({
+    capture,
+    candidate: people.find((person) => person.id === capture.candidateId) ?? null,
+    recruiterName: capture.userId ? (names.get(capture.userId) ?? "Recruiter") : "Earlier import",
+  }));
+}
