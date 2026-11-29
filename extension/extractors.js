@@ -212,6 +212,12 @@ globalThis.KEEL_EXTRACTORS = [
       const idPart = (recruiterProfileIndex >= 0 ? pathParts[recruiterProfileIndex + 1] : "") || pathParts.at(-1) || hashString(resolvedFullName + locationVal);
       const email = extractEmail(container);
       const phone = extractPhone(container);
+      const clean = (value) => value
+        .replace(/(?:\s*[|·-]\s*)?Related to search terms in your query/g, "")
+        .replace(/\s+/g, " ")
+        .replace(/^\s*[·|]\s*/, "")
+        .replace(/\s*[|·-]\s*$/, "")
+        .trim();
 
       return {
         board: "linkedin",
@@ -219,11 +225,11 @@ globalThis.KEEL_EXTRACTORS = [
         fullName: resolvedFullName,
         email,
         phone,
-        title,
+        title: clean(title),
         source: isTalentProfile ? "LinkedIn Recruiter" : "LinkedIn",
         profileUrl: `${location.origin}${location.pathname}`,
         skills,
-        location: locationVal,
+        location: clean(locationVal),
       };
     },
   },
