@@ -193,6 +193,13 @@
     const sessionKey = `keel_autosaved_${extracted.board}_${extracted.externalId}`;
 
     function executeSave(isAuto = false) {
+      const skillsInput = shadow.getElementById("skills");
+      const fresh = runExtractor();
+      if (fresh?.externalId === extracted.externalId && fresh.skills &&
+          skillsInput.value === (extracted.skills || "")) {
+        skillsInput.value = fresh.skills;
+      }
+
       const profile = {
         fullName: shadow.getElementById("name").value,
         title: shadow.getElementById("title").value,

@@ -206,7 +206,9 @@ globalThis.KEEL_EXTRACTORS = [
         "[class*=\"profile-location\"]"
       ]) || pageTitleLocation;
 
-      const skills = collectText(container, "#skills .pv-skill-category-entity__name, .pvs-list__item .t-bold span[aria-hidden=true], .pv-skill-category-entity__name, [data-field=\"skill_name\"]", 15);
+      const skills = isTalentProfile
+        ? collectText(container, '[data-test-profile-skills-card] [data-test-skill-entity-skill-name]', 40)
+        : collectText(container, '#skills .pv-skill-category-entity__name, .pvs-list__item .t-bold span[aria-hidden=true], .pv-skill-category-entity__name, [data-field="skill_name"]', 15);
       const pathParts = location.pathname.split("/").filter(Boolean);
       const recruiterProfileIndex = pathParts.findIndex((part) => part === "profile");
       const idPart = (recruiterProfileIndex >= 0 ? pathParts[recruiterProfileIndex + 1] : "") || pathParts.at(-1) || hashString(resolvedFullName + locationVal);
