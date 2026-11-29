@@ -153,7 +153,10 @@ globalThis.KEEL_EXTRACTORS = [
       if (!isPublicProfile && !isTalentProfile) return null;
 
       const container = document.querySelector("main") || document.body;
-      const fullName = firstText(container, [
+      const fullName = firstText(container, isTalentProfile ? [
+        '[data-test-row-lockup-full-name]',
+        '[data-live-test-row-lockup-full-name]',
+      ] : [
         "h1.text-heading-xlarge",
         "h1[class*=\"text-heading\"]",
         ".pv-text-details__left-panel h1",
@@ -180,7 +183,10 @@ globalThis.KEEL_EXTRACTORS = [
       const resolvedFullName = fullName || pageTitleName;
       if (!resolvedFullName) return null;
 
-      const title = firstText(container, [
+      const title = firstText(container, isTalentProfile ? [
+        '[data-test-row-lockup-headline]',
+        '[data-live-test-row-lockup-headline]',
+      ] : [
         ".text-body-medium.break-words",
         ".pv-text-details__left-panel .text-body-medium",
         ".top-card-layout__headline",
@@ -189,7 +195,10 @@ globalThis.KEEL_EXTRACTORS = [
         "[class*=\"headline\"]"
       ]) || pageTitleHeadline || "Candidate";
 
-      const locationVal = firstText(container, [
+      const locationVal = firstText(container, isTalentProfile ? [
+        '[data-test-row-lockup-location]',
+        '[data-live-test-row-lockup-location]',
+      ] : [
         ".text-body-small.inline.t-black--light.break-words",
         ".pv-text-details__left-panel .text-body-small",
         ".top-card-layout__first-subline",
