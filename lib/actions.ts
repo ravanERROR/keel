@@ -90,9 +90,18 @@ export async function deliverWebhookAction() {
     email: person.email,
     phone: person.phone,
     title: person.title,
+    location: person.location,
+    skills: person.skills,
+    externalId: person.externalId ?? "",
     source: person.source,
     profileUrl: person.profileUrl,
+    summary: person.summary ?? "",
+    experience: person.experience ?? "",
+    education: person.education ?? "",
+    certifications: person.certifications ?? "",
+    languages: person.languages ?? "",
     notes: person.notes,
+    rawText: person.rawText ?? "",
   }));
   const result = await deliverCandidates(admin.companyId, {
     source: "keel",
@@ -113,9 +122,16 @@ export async function saveFromDeskAction(formData: FormData) {
     title: formData.get("title"),
     source: formData.get("source"),
     profileUrl: formData.get("profileUrl"),
+    externalId: formData.get("externalId"),
     notes: formData.get("notes"),
     skills: formData.get("skills"),
     location: formData.get("location"),
+    summary: formData.get("summary"),
+    experience: formData.get("experience"),
+    education: formData.get("education"),
+    certifications: formData.get("certifications"),
+    languages: formData.get("languages"),
+    rawText: formData.get("rawText"),
   });
   if (typeof parsed === "string") {
     redirect(`/${board}/${slug}?result=invalid`);

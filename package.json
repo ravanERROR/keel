@@ -10,7 +10,7 @@
     "package:extension": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/package-extension.ps1",
     "update:extension": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/update-extension.ps1",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test lib/dedup.test.ts lib/eva.test.ts"
+    "test": "node --experimental-strip-types --test lib/dedup.test.ts lib/eva.test.ts lib/profile-input.test.ts lib/linkedin-text.test.ts lib/skills.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

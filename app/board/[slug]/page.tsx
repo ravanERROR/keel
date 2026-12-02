@@ -56,6 +56,7 @@ export default async function ProfilePage({
         data-url={url}
         data-skills={profile.skills.join(", ")}
         data-location={profile.location}
+        data-summary={profile.summary}
         className="rounded-xl bg-card p-5 ring-1 ring-foreground/10"
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -104,6 +105,8 @@ export default async function ProfilePage({
         <input type="hidden" name="profileUrl" value={url} />
         <input type="hidden" name="skills" value={profile.skills.join(", ")} />
         <input type="hidden" name="location" value={profile.location} />
+        <input type="hidden" name="summary" value={profile.summary} />
+        <input type="hidden" name="externalId" value={url} />
         <label htmlFor="notes" className="text-sm font-medium">
           Note to sync onto the candidate
         </label>

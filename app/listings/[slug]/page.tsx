@@ -80,6 +80,8 @@ export default async function HarborProfilePage({
         <input type="hidden" name="profileUrl" value={url} />
         <input type="hidden" name="skills" value={profile.skills.join(", ")} />
         <input type="hidden" name="location" value={profile.location} />
+        <input type="hidden" name="summary" value={profile.summary} />
+        <input type="hidden" name="externalId" value={url} />
         <label htmlFor="notes" className="text-sm font-medium">
           Note to sync onto the candidate
         </label>

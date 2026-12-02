@@ -17,18 +17,25 @@ const globalMongo = globalThis as unknown as {
 };
 
 export async function getMongoDb() {
-  if (!globalMongo.keelMongoDb) {
-    const uri = process.env.MONGODB_URI;
-    if (!uri) throw new Error("MONGODB_URI is not configured.");
+  try {
+    if (!globalMongo.keelMongoDb) {
+      const uri = process.env.MONGODB_URI;
+      if (!uri) throw new Error("MONGODB_URI is not configured.");
 
-    globalMongo.keelMongoClient ??= new MongoClient(uri);
-    await globalMongo.keelMongoClient.connect();
-    globalMongo.keelMongoDb = globalMongo.keelMongoClient.db("keel");
+      globalMongo.keelMongoClient ??= new MongoClient(uri);
+      await globalMongo.keelMongoClient.connect();
+      globalMongo.keelMongoDb = globalMongo.keelMongoClient.db("keel");
+    }
+
+    globalMongo.keelMongoSeed ??= seedDatabase(globalMongo.keelMongoDb);
+    await globalMongo.keelMongoSeed;
+    return globalMongo.keelMongoDb;
+  } catch (error) {
+    globalMongo.keelMongoClient = undefined;
+    globalMongo.keelMongoDb = undefined;
+    globalMongo.keelMongoSeed = undefined;
+    throw error;
   }
-
-  globalMongo.keelMongoSeed ??= seedDatabase(globalMongo.keelMongoDb);
-  await globalMongo.keelMongoSeed;
-  return globalMongo.keelMongoDb;
 }
 
 async function seedDatabase(db: Db) {

@@ -10,6 +10,12 @@ export type CaptureInput = Identity & {
   notes?: string;
   skills?: string;
   location?: string;
+  summary?: string;
+  experience?: string;
+  education?: string;
+  certifications?: string;
+  languages?: string;
+  rawText?: string;
 };
 
 export type CandidateRecord = {
@@ -24,6 +30,12 @@ export type CandidateRecord = {
   skills: string;
   location: string;
   externalId?: string;
+  summary?: string;
+  experience?: string;
+  education?: string;
+  certifications?: string;
+  languages?: string;
+  rawText?: string;
   companyId: string;
   createdAt: number;
 };
@@ -129,15 +141,42 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
   const now = Date.now();
 
   if (duplicate) {
+    const pick = (existingVal: string | undefined, incomingVal: string | undefined, max: number) => {
+      const current = (existingVal ?? "").trim();
+      return current ? existingVal! : (incomingVal ?? "").trim().slice(0, max);
+    };
+
     const notes = mergeNotes(duplicate.record.notes, input.notes);
-    const skills = duplicate.record.skills.trim() ? duplicate.record.skills : (input.skills ?? "").trim();
-    const location = duplicate.record.location.trim()
-      ? duplicate.record.location
-      : (input.location ?? "").trim();
+    const email = pick(duplicate.record.email, input.email, 300);
+    const phone = pick(duplicate.record.phone, input.phone, 100);
+    const externalId = pick(duplicate.record.externalId, input.externalId, 300);
+    const skills = pick(duplicate.record.skills, input.skills, 2000);
+    const location = pick(duplicate.record.location, input.location, 120);
+    const summary = pick(duplicate.record.summary, input.summary, 4000);
+    const experience = pick(duplicate.record.experience, input.experience, 15000);
+    const education = pick(duplicate.record.education, input.education, 5000);
+    const certifications = pick(duplicate.record.certifications, input.certifications, 3000);
+    const languages = pick(duplicate.record.languages, input.languages, 1000);
+    const rawText = pick(duplicate.record.rawText, input.rawText, 60000);
+
+    const enrichedFields = {
+      notes,
+      email,
+      phone,
+      externalId,
+      skills,
+      location,
+      summary,
+      experience,
+      education,
+      certifications,
+      languages,
+      rawText,
+    };
 
     await candidates.updateOne(
       { id: duplicate.record.id },
-      { $set: { notes, skills, location } },
+      { $set: enrichedFields },
     );
     await captures.insertOne({
       id: randomUUID(),
@@ -152,7 +191,7 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     return {
       outcome: "duplicate",
       reason: duplicate.reason,
-      candidate: { ...duplicate.record, notes, skills, location },
+      candidate: { ...duplicate.record, ...enrichedFields },
       ledger: await readLedger(userId),
     };
   }
@@ -171,9 +210,15 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     source: input.source.trim(),
     profileUrl: input.profileUrl.trim(),
     notes: (input.notes ?? "").trim().slice(0, 4000),
-    skills: (input.skills ?? "").trim().slice(0, 500),
+    skills: (input.skills ?? "").trim().slice(0, 2000),
     location: (input.location ?? "").trim().slice(0, 120),
     externalId: (input.externalId ?? "").trim().slice(0, 300),
+    summary: (input.summary ?? "").trim().slice(0, 4000),
+    experience: (input.experience ?? "").trim().slice(0, 15000),
+    education: (input.education ?? "").trim().slice(0, 5000),
+    certifications: (input.certifications ?? "").trim().slice(0, 3000),
+    languages: (input.languages ?? "").trim().slice(0, 1000),
+    rawText: (input.rawText ?? "").trim().slice(0, 60000),
     companyId: recruiter.companyId,
     createdAt: now,
   };

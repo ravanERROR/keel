@@ -53,7 +53,9 @@
           right: 16px;
           bottom: 16px;
           z-index: 2147483647;
-          width: min(320px, calc(100vw - 32px));
+          width: min(340px, calc(100vw - 32px));
+          max-height: calc(100vh - 32px);
+          overflow-y: auto;
           box-sizing: border-box;
           padding: 14px;
           border-radius: 12px;
@@ -126,6 +128,24 @@
           cursor: pointer;
           width: auto;
         }
+        details.full-details {
+          margin-top: 8px;
+          padding: 6px 8px;
+          border: 1px solid #d5d2c8;
+          border-radius: 8px;
+          background: rgba(255, 255, 255, 0.55);
+        }
+        details.full-details summary {
+          cursor: pointer;
+          font-size: 11px;
+          color: #1f4f49;
+          font-weight: 600;
+        }
+        .raw-meta {
+          margin: 6px 0 0;
+          font-size: 11px;
+          color: #5c6b68;
+        }
       </style>
       <aside class="panel">
         <div style="display: flex; justify-content: space-between; align-items: baseline;">
@@ -139,6 +159,15 @@
         <label>Phone<input id="phone" /></label>
         <label>Skills<input id="skills" /></label>
         <label>Location<input id="location" /></label>
+        <details class="full-details">
+          <summary id="details-summary">Full profile details</summary>
+          <label>Summary / About<textarea id="summary" placeholder="About or resume summary"></textarea></label>
+          <label>Experience<textarea id="experience" placeholder="Work history"></textarea></label>
+          <label>Education<textarea id="education" placeholder="Degrees & schools"></textarea></label>
+          <label>Certifications<input id="certifications" /></label>
+          <label>Languages<input id="languages" /></label>
+          <p class="raw-meta" id="raw-meta"></p>
+        </details>
         <label>Note<textarea id="notes" placeholder="Optional. Syncs onto the candidate."></textarea></label>
         <button id="save" type="button">Save to desk</button>
         <p class="status" id="status">Review the parsed card, then save. A duplicate keeps your credit.</p>
@@ -159,6 +188,30 @@
     shadow.getElementById("phone").value = extracted.phone;
     shadow.getElementById("skills").value = extracted.skills || "";
     shadow.getElementById("location").value = extracted.location || "";
+    shadow.getElementById("summary").value = extracted.summary || "";
+    shadow.getElementById("experience").value = extracted.experience || "";
+    shadow.getElementById("education").value = extracted.education || "";
+    shadow.getElementById("certifications").value = extracted.certifications || "";
+    shadow.getElementById("languages").value = extracted.languages || "";
+    let currentRawText = extracted.rawText || "";
+
+    function updateDetailsSummary() {
+      const capturedParts = [
+        shadow.getElementById("summary").value && "summary",
+        shadow.getElementById("experience").value && "experience",
+        shadow.getElementById("education").value && "education",
+        shadow.getElementById("certifications").value && "certs",
+        shadow.getElementById("languages").value && "languages",
+      ].filter(Boolean);
+      const summaryEl = shadow.getElementById("details-summary");
+      summaryEl.textContent = capturedParts.length
+        ? `Full profile details (${capturedParts.join(", ")})`
+        : "Full profile details";
+      shadow.getElementById("raw-meta").textContent = currentRawText
+        ? `Full page text: ${currentRawText.length.toLocaleString()} chars captured`
+        : "No extra full-page text captured yet.";
+    }
+    updateDetailsSummary();
 
     shadow.getElementById("desk-link")?.addEventListener("click", (e) => {
       e.preventDefault();
@@ -193,11 +246,27 @@
     const sessionKey = `keel_autosaved_${extracted.board}_${extracted.externalId}`;
 
     function executeSave(isAuto = false) {
-      const skillsInput = shadow.getElementById("skills");
       const fresh = runExtractor();
-      if (fresh?.externalId === extracted.externalId && fresh.skills &&
-          skillsInput.value === (extracted.skills || "")) {
-        skillsInput.value = fresh.skills;
+      if (fresh?.externalId === extracted.externalId) {
+        const refreshField = (id, prevVal, nextVal) => {
+          const el = shadow.getElementById(id);
+          if (el && nextVal && el.value === (prevVal || "")) {
+            el.value = nextVal;
+          }
+        };
+        refreshField("email", extracted.email, fresh.email);
+        refreshField("phone", extracted.phone, fresh.phone);
+        refreshField("skills", extracted.skills, fresh.skills);
+        refreshField("location", extracted.location, fresh.location);
+        refreshField("summary", extracted.summary, fresh.summary);
+        refreshField("experience", extracted.experience, fresh.experience);
+        refreshField("education", extracted.education, fresh.education);
+        refreshField("certifications", extracted.certifications, fresh.certifications);
+        refreshField("languages", extracted.languages, fresh.languages);
+        if (fresh.rawText && fresh.rawText.length > currentRawText.length) {
+          currentRawText = fresh.rawText;
+        }
+        updateDetailsSummary();
       }
 
       const profile = {
@@ -208,6 +277,12 @@
         notes: shadow.getElementById("notes").value,
         skills: shadow.getElementById("skills").value,
         location: shadow.getElementById("location").value,
+        summary: shadow.getElementById("summary").value,
+        experience: shadow.getElementById("experience").value,
+        education: shadow.getElementById("education").value,
+        certifications: shadow.getElementById("certifications").value,
+        languages: shadow.getElementById("languages").value,
+        rawText: currentRawText,
         externalId: extracted.externalId,
         source: extracted.source,
         profileUrl: extracted.profileUrl,
@@ -246,7 +321,7 @@
             email: "email",
             phone: "phone",
             name_url: "name and profile",
-            external_id: "the LinkedIn profile ID",
+            external_id: "profile ID",
             fuzzy_name: "a very similar name",
           };
           const prefix = isAuto ? "⚡ Auto-check: " : "";
@@ -258,7 +333,11 @@
       });
     }
 
-    button.addEventListener("click", () => executeSave(false));
+    let autoSaveTimer = null;
+    button.addEventListener("click", () => {
+      clearTimeout(autoSaveTimer);
+      executeSave(false);
+    });
 
     // Check if Auto-Save is enabled
     chrome.storage.local.get({ autoSave: false }, (stored) => {
@@ -268,7 +347,16 @@
       } else if (sessionStorage.getItem(sessionKey)) {
         status.textContent = "⚡ Already auto-saved in this tab session.";
       } else {
-        executeSave(true);
+        const settleMs = extracted.board === "sample-board" || extracted.board === "harbor" ? 0 : 1500;
+        if (settleMs > 0) {
+          status.classList.add("auto");
+          status.textContent = "⚡ Reading full profile details…";
+          autoSaveTimer = setTimeout(() => {
+            if (currentHost === host) executeSave(true);
+          }, settleMs);
+        } else {
+          executeSave(true);
+        }
       }
     });
   }
