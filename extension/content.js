@@ -189,7 +189,20 @@
     shadow.getElementById("skills").value = extracted.skills || "";
     shadow.getElementById("location").value = extracted.location || "";
     shadow.getElementById("summary").value = extracted.summary || "";
-    shadow.getElementById("experience").value = extracted.experience || "";
+    let currentExperience = Array.isArray(extracted.experience) ? extracted.experience : [];
+    function formatExperience(jobs) {
+      if (!Array.isArray(jobs)) return "";
+      return jobs
+        .map((job) => {
+          if (!job || typeof job !== "object") return "";
+          const company = [job.company, job.employmentType].filter(Boolean).join(" · ");
+          const dates = [job.startDate, job.endDate].filter(Boolean).join(" – ");
+          return [job.title, company, dates, job.description].filter(Boolean).join("\n");
+        })
+        .filter(Boolean)
+        .join("\n\n");
+    }
+    shadow.getElementById("experience").value = formatExperience(currentExperience);
     shadow.getElementById("education").value = extracted.education || "";
     shadow.getElementById("certifications").value = extracted.certifications || "";
     shadow.getElementById("languages").value = extracted.languages || "";
@@ -259,7 +272,14 @@
         refreshField("skills", extracted.skills, fresh.skills);
         refreshField("location", extracted.location, fresh.location);
         refreshField("summary", extracted.summary, fresh.summary);
-        refreshField("experience", extracted.experience, fresh.experience);
+        if (Array.isArray(fresh.experience) && fresh.experience.length) {
+          const experienceField = shadow.getElementById("experience");
+          const previousPreview = formatExperience(currentExperience);
+          currentExperience = fresh.experience;
+          if (experienceField && experienceField.value === previousPreview) {
+            experienceField.value = formatExperience(currentExperience);
+          }
+        }
         refreshField("education", extracted.education, fresh.education);
         refreshField("certifications", extracted.certifications, fresh.certifications);
         refreshField("languages", extracted.languages, fresh.languages);
@@ -278,7 +298,7 @@
         skills: shadow.getElementById("skills").value,
         location: shadow.getElementById("location").value,
         summary: shadow.getElementById("summary").value,
-        experience: shadow.getElementById("experience").value,
+        experience: currentExperience,
         education: shadow.getElementById("education").value,
         certifications: shadow.getElementById("certifications").value,
         languages: shadow.getElementById("languages").value,

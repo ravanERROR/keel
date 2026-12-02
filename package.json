@@ -10,7 +10,7 @@
     "package:extension": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/package-extension.ps1",
     "update:extension": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/update-extension.ps1",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test lib/dedup.test.ts lib/eva.test.ts lib/profile-input.test.ts lib/linkedin-text.test.ts lib/skills.test.ts"
+    "test": "node --experimental-strip-types --test lib/dedup.test.ts lib/eva.test.ts lib/profile-input.test.ts lib/linkedin-text.test.ts lib/linkedin-experience.test.ts lib/skills.test.ts lib/parse-experience.test.ts lib/candidate-resume.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -19,6 +19,7 @@
     "lucide-react": "^1.77.0",
     "mongodb": "^7.9.1",
     "next": "^15.5.15",
+    "pdf-lib": "^1.17.1",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "server-only": "^0.0.1",

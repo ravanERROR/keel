@@ -119,6 +119,36 @@ function stripLeadingHeading(textValue, headingRegex) {
   return lines.join("\n").trim();
 }
 
+function jobsFromExperienceText(textValue, pageText) {
+  if (typeof parseExperience !== "function") return [];
+  const jobs = parseExperience(String(textValue || ""), pageText);
+  return Array.isArray(jobs) ? jobs : [];
+}
+
+function jobsFromSection(section) {
+  if (!section) return [];
+  return jobsFromExperienceText(section.innerText || "");
+}
+
+function experienceMonthsFor(jobs) {
+  if (typeof totalMonths !== "function") return 0;
+  return totalMonths(Array.isArray(jobs) ? jobs : []);
+}
+
+function jobsFromSelectors(root, selectors) {
+  for (const sel of selectors) {
+    const els = Array.from(root.querySelectorAll(sel));
+    if (!els.length) continue;
+    const text = els
+      .map((el) => (el.innerText || "").trim())
+      .filter(Boolean)
+      .join("\n");
+    const jobs = jobsFromExperienceText(text);
+    if (jobs.length) return jobs;
+  }
+  return [];
+}
+
 const LINKEDIN_ACCESSIBILITY_LABELS =
   /^(?:Position title|Position employment status|Position location|Position summary|Position associated skills|Dates employed and Duration|School name|Degree details|Degree name|Field of study|Dates attended or expected graduation|Activities and societies|Degree summary|Work experience|Job title|Job type|Locations|Start date|Workplace types|Contributor|Volunteer Experience|Education|Skills|Company name)$/i;
 
@@ -239,23 +269,6 @@ function extractLinkedInCleanText(el, max = 15000) {
   return cleanLinkedInText(cleaned.slice(0, max));
 }
 
-function collectLinkedInExperience(expSection, max = 15000) {
-  if (!expSection) return "";
-  const items = Array.from(
-    expSection.querySelectorAll(
-      "li.pvs-list__paged-list-item, li.artdeco-list__item, [data-view-name='profile-component-entity']"
-    )
-  );
-  if (items.length) {
-    const blocks = items
-      .map((el) => extractLinkedInCleanText(el, max))
-      .filter((block) => block.length > 8);
-    const unique = [...new Set(blocks)];
-    if (unique.length) return unique.join("\n\n").slice(0, max);
-  }
-  return extractLinkedInCleanText(expSection, max);
-}
-
 function collectLinkedInEducation(eduSection, max = 5000) {
   if (!eduSection) return "";
   const items = Array.from(
@@ -277,6 +290,7 @@ globalThis.KEEL_EXTRACTORS = [
     extract(document) {
       const profile = document.querySelector("[data-keel-profile]");
       if (!profile) return null;
+      const experience = jobsFromExperienceText(profile.getAttribute("data-experience") || "");
       return {
         board: "sample-board",
         externalId: location.href,
@@ -289,7 +303,7 @@ globalThis.KEEL_EXTRACTORS = [
         skills: profile.getAttribute("data-skills") || "",
         location: profile.getAttribute("data-location") || "",
         summary: profile.getAttribute("data-summary") || firstCleanText(profile, ["p.mt-4", "p"], 4000),
-        experience: profile.getAttribute("data-experience") || "",
+        experience,
         education: profile.getAttribute("data-education") || "",
         certifications: profile.getAttribute("data-certifications") || "",
         languages: profile.getAttribute("data-languages") || "",
@@ -315,7 +329,7 @@ globalThis.KEEL_EXTRACTORS = [
         skills: text(profile, ".harbor-skills"),
         location: text(profile, ".harbor-location"),
         summary: text(profile, ".harbor-summary"),
-        experience: text(profile, ".harbor-experience"),
+        experience: jobsFromSection(profile.querySelector(".harbor-experience")),
         education: text(profile, ".harbor-education"),
         certifications: text(profile, ".harbor-certifications"),
         languages: text(profile, ".harbor-languages"),
@@ -370,12 +384,12 @@ globalThis.KEEL_EXTRACTORS = [
         '#resume-summary',
         '.resume-summary',
       ], 4000);
-      const experience = collectCleanSections(container, [
+      const experience = jobsFromSelectors(container, [
         '[data-testid="resume-work-experience"]',
         '[data-testid="work-experience"]',
         '#work-experience-items',
         '.workExperience-content',
-      ], 15000);
+      ]);
       const education = collectCleanSections(container, [
         '[data-testid="resume-education"]',
         '[data-testid="education"]',
@@ -508,19 +522,31 @@ globalThis.KEEL_EXTRACTORS = [
           )
         : stripLeadingHeading(extractLinkedInCleanText(aboutSection, 4000), /^about$/i);
 
-      const experience = isTalentProfile
-        ? cleanLinkedInText(
-            collectCleanSections(container, ['[data-test-position-card]', '[data-test-profile-experience-card]', '[data-test-experience-card]'], 15000)
-              || stripLeadingHeading(extractLinkedInCleanText(expSection, 15000), /^experience$/i)
-          )
-        : stripLeadingHeading(collectLinkedInExperience(expSection, 15000), /^experience$/i);
-
+      let experienceText = expSection
+        ? stripLeadingHeading(cleanLinkedInText(expSection.innerText || ""), /^experience$/i)
+        : "";
+      if (!experienceText && isTalentProfile) {
+        experienceText = cleanLinkedInText(
+          collectCleanSections(container, [
+            '[data-test-position-card]',
+            '[data-test-profile-experience-card]',
+            '[data-test-experience-card]',
+          ], 15000)
+        );
+      }
       const education = isTalentProfile
         ? cleanLinkedInText(
             collectCleanSections(container, ['[data-test-education-card]', '[data-test-profile-education-card]'], 5000)
               || stripLeadingHeading(extractLinkedInCleanText(eduSection, 5000), /^education$/i)
           )
         : stripLeadingHeading(collectLinkedInEducation(eduSection, 5000), /^education$/i);
+
+      const rawText = extractLinkedInCleanText(profileMain, 60000);
+      let experience = jobsFromExperienceText(experienceText, rawText);
+      if (!experience.length && typeof experienceSectionText === "function") {
+        experience = jobsFromExperienceText(experienceSectionText(rawText, education), rawText);
+      }
+      const experienceMonths = experienceMonthsFor(experience);
 
       const certifications = isTalentProfile
         ? cleanLinkedInText(
@@ -534,9 +560,7 @@ globalThis.KEEL_EXTRACTORS = [
             collectCleanSections(container, ['[data-test-languages-card]', '[data-test-profile-languages-card]'], 1000)
               || stripLeadingHeading(extractLinkedInCleanText(langSection, 1000), /^languages$/i)
           )
-        : stripLeadingHeading(extractLinkedInCleanText(langSection, 1000), /^languages$/i);
-
-      const rawText = extractLinkedInCleanText(profileMain, 60000);
+          : stripLeadingHeading(extractLinkedInCleanText(langSection, 1000), /^languages$/i);
 
       const pathParts = location.pathname.split("/").filter(Boolean);
       const recruiterProfileIndex = pathParts.findIndex((part) => part === "profile");
@@ -560,6 +584,7 @@ globalThis.KEEL_EXTRACTORS = [
         location: cleanLinkedInText(locationVal),
         summary,
         experience,
+        experienceMonths,
         education,
         certifications,
         languages,
@@ -610,13 +635,13 @@ globalThis.KEEL_EXTRACTORS = [
         '[data-qa="profile-summary"]',
         '.summary',
       ], 4000);
-      const experience = collectCleanSections(container, [
+      const experience = jobsFromSelectors(container, [
         '.work-exp',
         '.experience-section',
         '.employment-details',
         '[data-qa="experience"]',
         '.exp-section',
-      ], 15000);
+      ]);
       const education = collectCleanSections(container, [
         '.education-section',
         '.edu-details',

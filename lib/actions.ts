@@ -96,7 +96,7 @@ export async function deliverWebhookAction() {
     source: person.source,
     profileUrl: person.profileUrl,
     summary: person.summary ?? "",
-    experience: person.experience ?? "",
+    experience: person.experience ?? [],
     education: person.education ?? "",
     certifications: person.certifications ?? "",
     languages: person.languages ?? "",

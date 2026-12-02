@@ -4,6 +4,15 @@ import { randomUUID } from "node:crypto";
 import { findDuplicate, type DuplicateReason, type Identity } from "./dedup";
 import { getMongoDb } from "./db";
 
+export type ExperienceJob = {
+  title: string;
+  company: string;
+  employmentType: string;
+  startDate: string;
+  endDate: string;
+  description: string;
+};
+
 export type CaptureInput = Identity & {
   title: string;
   source: string;
@@ -11,7 +20,7 @@ export type CaptureInput = Identity & {
   skills?: string;
   location?: string;
   summary?: string;
-  experience?: string;
+  experience?: ExperienceJob[];
   education?: string;
   certifications?: string;
   languages?: string;
@@ -31,7 +40,7 @@ export type CandidateRecord = {
   location: string;
   externalId?: string;
   summary?: string;
-  experience?: string;
+  experience?: ExperienceJob[];
   education?: string;
   certifications?: string;
   languages?: string;
@@ -153,7 +162,10 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     const skills = pick(duplicate.record.skills, input.skills, 2000);
     const location = pick(duplicate.record.location, input.location, 120);
     const summary = pick(duplicate.record.summary, input.summary, 4000);
-    const experience = pick(duplicate.record.experience, input.experience, 15000);
+    const experience =
+      Array.isArray(input.experience) && input.experience.length > 0
+        ? input.experience
+        : duplicate.record.experience ?? [];
     const education = pick(duplicate.record.education, input.education, 5000);
     const certifications = pick(duplicate.record.certifications, input.certifications, 3000);
     const languages = pick(duplicate.record.languages, input.languages, 1000);
@@ -214,7 +226,7 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     location: (input.location ?? "").trim().slice(0, 120),
     externalId: (input.externalId ?? "").trim().slice(0, 300),
     summary: (input.summary ?? "").trim().slice(0, 4000),
-    experience: (input.experience ?? "").trim().slice(0, 15000),
+    experience: Array.isArray(input.experience) ? input.experience : [],
     education: (input.education ?? "").trim().slice(0, 5000),
     certifications: (input.certifications ?? "").trim().slice(0, 3000),
     languages: (input.languages ?? "").trim().slice(0, 1000),

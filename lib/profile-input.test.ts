@@ -27,7 +27,17 @@ test("parseProfile preserves full profile details with expected caps", () => {
     location: "Austin, TX",
     skills: longSkills,
     summary: "Experienced distributed systems architect.",
-    experience: "Principal Engineer at Acme (2022 - Present)\nSenior Engineer at Beta (2019 - 2022)",
+    experience: [
+      {
+        title: "Principal Engineer",
+        company: "Acme",
+        employmentType: "Full-time",
+        startDate: "Jan 2022",
+        endDate: "Present",
+        description: "Leads the platform team.",
+        headerAt: 4,
+      },
+    ],
     education: "B.S. Computer Science, UT Austin",
     certifications: "AWS Solutions Architect",
     languages: "English, Spanish",
@@ -39,7 +49,12 @@ test("parseProfile preserves full profile details with expected caps", () => {
   if (typeof result === "string") return;
   assert.equal(result.fullName, "Jane Doe");
   assert.equal(result.summary, "Experienced distributed systems architect.");
-  assert.match(result.experience ?? "", /Principal Engineer at Acme/);
+  assert.equal(result.experience?.length, 1);
+  assert.equal(result.experience?.[0].title, "Principal Engineer");
+  assert.equal(result.experience?.[0].company, "Acme");
+  assert.equal(result.experience?.[0].description, "Leads the platform team.");
+  assert.equal("headerAt" in (result.experience?.[0] ?? {}), false);
+  assert.equal(result.skills, longSkills);
   assert.equal(result.education, "B.S. Computer Science, UT Austin");
   assert.equal(result.certifications, "AWS Solutions Architect");
   assert.equal(result.languages, "English, Spanish");
@@ -71,10 +86,103 @@ test("parseProfile strips LinkedIn accessibility junk and duplicate education bl
   assert.equal(typeof result, "object");
   if (typeof result === "string") return;
   assert.doesNotMatch(result.education ?? "", /School name/);
-  assert.doesNotMatch(result.experience ?? "", /^Staff$/m);
-  assert.match(result.experience ?? "", /Staff Engineer/);
+  assert.deepEqual(result.experience, []);
   assert.doesNotMatch(result.rawText ?? "", /Position title/);
   assert.doesNotMatch(result.rawText ?? "", /See more/i);
+});
+
+test("parseProfile sanitizes experience jobs and does not fold them into skills", () => {
+  const jobs = Array.from({ length: 31 }, (_, index) => ({
+    title: index === 0 ? `  ${"T".repeat(250)}` : `Role ${index}`,
+    company: "Acme",
+    employmentType: "Full-time",
+    startDate: "Jan 2020",
+    endDate: "Present",
+    description: "D".repeat(4500),
+    headerAt: index,
+    extra: "drop me",
+  }));
+  const result = parseProfile({
+    fullName: "Jane Doe",
+    title: "Staff Engineer",
+    source: "LinkedIn",
+    profileUrl: "https://www.linkedin.com/in/jane-doe",
+    skills: "TypeScript",
+    experience: [
+      ...jobs,
+      "not a job",
+      { title: "   ", company: "  ", description: "orphan" },
+      { company: "Beta", startDate: 2022, endDate: null },
+    ],
+  });
+
+  assert.equal(typeof result, "object");
+  if (typeof result === "string") return;
+  assert.equal(result.experience?.length, 30);
+  assert.equal(result.experience?.[0].title.length, 200);
+  assert.equal(result.experience?.[0].description.length, 4000);
+  assert.equal("headerAt" in (result.experience?.[0] ?? {}), false);
+  assert.equal("extra" in (result.experience?.[0] ?? {}), false);
+  assert.equal(result.experience?.[29].company, "Acme");
+  assert.equal(result.skills, "TypeScript");
+
+  const partial = parseProfile({
+    fullName: "Jane Doe",
+    title: "Staff Engineer",
+    source: "Indeed",
+    profileUrl: "https://www.indeed.com/resume/jane",
+    experience: [{ company: "Beta", startDate: 2022, endDate: null }],
+  });
+  assert.equal(typeof partial, "object");
+  if (typeof partial === "string") return;
+  assert.deepEqual(partial.experience, [
+    {
+      title: "",
+      company: "Beta",
+      employmentType: "",
+      startDate: "",
+      endDate: "",
+      description: "",
+    },
+  ]);
+});
+
+test("parseProfile recovers LinkedIn jobs from page text when experience is empty", () => {
+  const result = parseProfile({
+    fullName: "Jake Wik",
+    title: "Technical Lead",
+    source: "LinkedIn Recruiter",
+    profileUrl: "https://www.linkedin.com/talent/hire/1/discover/recruiterSearch/profile/abc",
+    experience: [],
+    education: "University of Nevada, Reno\nBachelor of Science - BS",
+    rawText: [
+      "Experience",
+      "Lockheed Martin",
+      "5 yrs 7 mos",
+      "Staff",
+      "Mechanical Engineer",
+      "Full-time",
+      "Apr 2024 – Nov 2026",
+      "2 yrs 8 mos",
+      "Maintained requirements in Cameo.",
+      "University of Nevada, Reno",
+      "Bachelor of Science - BS",
+      "Projects",
+      "PeakSlant49",
+      "Oct 2018 – Sep 2019",
+    ].join("\n"),
+  });
+
+  assert.equal(typeof result, "object");
+  if (typeof result === "string") return;
+  assert.equal(result.experience?.length, 1);
+  assert.equal(result.experience?.[0].title, "Staff Mechanical Engineer");
+  assert.equal(result.experience?.[0].company, "Lockheed Martin");
+  assert.equal(result.experience?.[0].employmentType, "Full-time");
+  assert.equal(result.experience?.[0].startDate, "Apr 2024");
+  assert.equal(result.experience?.[0].endDate, "Nov 2026");
+  assert.match(result.experience?.[0].description ?? "", /Maintained requirements in Cameo/);
+  assert.doesNotMatch(result.experience?.[0].description ?? "", /University of Nevada|PeakSlant49/);
 });
 
 test("candidatesToCsv exports full details and handles optional missing fields", () => {

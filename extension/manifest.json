@@ -54,7 +54,7 @@
         "https://*.linkedin.com/talent/hire/*",
         "https://linkedin.com/talent/hire/*"
       ],
-      "js": ["extractors.js", "content.js"],
+      "js": ["parse-experience.js", "extractors.js", "content.js"],
       "run_at": "document_idle"
     }
   ]

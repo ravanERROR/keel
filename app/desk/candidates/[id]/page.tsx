@@ -10,12 +10,41 @@ import {
 } from "@/components/profile-sections";
 import { updateNotesAction } from "@/lib/actions";
 import { requireUser } from "@/lib/auth";
+import type { ExperienceJob } from "@/lib/capture";
 import { getMongoDb } from "@/lib/db";
 import { formatWhen } from "@/lib/format";
+import { experienceTenureLabel, formatJobDuration } from "@/lib/linkedin-experience";
 import { cleanLinkedInText, isLinkedInSource } from "@/lib/linkedin-text";
 import { aggregateProfileSkills } from "@/lib/skills";
+import { DownloadCandidatePdfButton } from "@/components/download-candidate-pdf";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { buildCandidateResume, externalProfileHref } from "@/lib/candidate-resume";
+
+function experiencePart(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function experienceJobsFrom(value: unknown): ExperienceJob[] {
+  if (!Array.isArray(value)) return [];
+  const jobs: ExperienceJob[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const title = experiencePart(record.title);
+    const company = experiencePart(record.company);
+    if (!title && !company) continue;
+    jobs.push({
+      title,
+      company,
+      employmentType: experiencePart(record.employmentType),
+      startDate: experiencePart(record.startDate),
+      endDate: experiencePart(record.endDate),
+      description: experiencePart(record.description),
+    });
+  }
+  return jobs;
+}
 
 export default async function CandidatePage({
   params,
@@ -32,7 +61,9 @@ export default async function CandidatePage({
   const clean = (value: string | undefined) =>
     linkedIn && value ? cleanLinkedInText(value) : (value ?? "");
   const summary = clean(person.summary as string | undefined);
-  const experience = clean(person.experience as string | undefined);
+  const experienceJobs = experienceJobsFrom(person.experience);
+  const experienceTenure = experienceTenureLabel(experienceJobs);
+  const legacyExperience = typeof person.experience === "string" ? clean(person.experience) : "";
   const education = clean(person.education as string | undefined);
   const certifications = clean(person.certifications as string | undefined);
   const languages = clean(person.languages as string | undefined);
@@ -40,12 +71,29 @@ export default async function CandidatePage({
   const skills = linkedIn
     ? aggregateProfileSkills({
         skills: String(person.skills ?? ""),
-        experience,
+        experience: legacyExperience,
         education,
         certifications,
         rawText,
       })
     : String(person.skills ?? "");
+  const profileLabel = typeof person.profileUrl === "string" ? person.profileUrl.trim() : "";
+  const profileHref = externalProfileHref(profileLabel);
+  const resume = buildCandidateResume({
+    fullName: typeof person.fullName === "string" ? person.fullName : "",
+    title: typeof person.title === "string" ? person.title : "",
+    location: typeof person.location === "string" ? person.location : "",
+    email: typeof person.email === "string" ? person.email : "",
+    phone: typeof person.phone === "string" ? person.phone : "",
+    profileUrl: typeof person.profileUrl === "string" ? person.profileUrl : "",
+    summary,
+    jobs: experienceJobs,
+    experienceText: legacyExperience,
+    education,
+    skills,
+    certifications,
+    languages,
+  });
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
@@ -57,7 +105,10 @@ export default async function CandidatePage({
           <ChevronLeft className="size-4" aria-hidden />
           All candidates
         </Link>
-        <h1 className="font-heading mt-1 text-2xl font-semibold tracking-tight">{person.fullName}</h1>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <h1 className="font-heading min-w-0 text-2xl font-semibold tracking-tight">{person.fullName}</h1>
+          <DownloadCandidatePdfButton resume={resume} />
+        </div>
         <p className="text-sm leading-relaxed text-muted-foreground">
           {person.title ? (
             <>
@@ -67,6 +118,16 @@ export default async function CandidatePage({
           ) : null}
           Added {formatWhen(person.createdAt)}
         </p>
+        {profileHref ? (
+          <a
+            href={profileHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block min-w-0 max-w-full truncate text-sm text-foreground underline underline-offset-2"
+          >
+            {profileLabel}
+          </a>
+        ) : null}
       </div>
       <ProfileContactCard>
         <div>
@@ -93,12 +154,16 @@ export default async function CandidatePage({
           <dt className="text-muted-foreground">Source</dt>
           <dd>{person.source}</dd>
         </div>
-        <div className="sm:col-span-2">
+        <div className="min-w-0 sm:col-span-2">
           <dt className="text-muted-foreground">Profile</dt>
           <dd className="truncate">
-            <a href={person.profileUrl} target="_blank" rel="noreferrer" className="underline">
-              {person.profileUrl}
-            </a>
+            {profileHref ? (
+              <a href={profileHref} target="_blank" rel="noopener noreferrer" className="underline">
+                {profileLabel}
+              </a>
+            ) : (
+              "Not captured"
+            )}
           </dd>
         </div>
         {person.externalId ? (
@@ -117,7 +182,37 @@ export default async function CandidatePage({
 
       {summary ? <ProfileProseSection title="Summary / About" text={summary} /> : null}
 
-      {experience ? <ProfileWorkExperienceSection text={experience} /> : null}
+      {experienceJobs.length ? (
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h2 className="text-base font-semibold tracking-tight">Experience</h2>
+            {experienceTenure ? (
+              <span className="text-sm text-muted-foreground">{experienceTenure}</span>
+            ) : null}
+          </div>
+          {experienceJobs.map((job, i) => {
+            const companyLine = [job.company, job.employmentType].filter(Boolean).join(" · ");
+            const dates = [job.startDate, job.endDate].filter(Boolean).join(" – ");
+            const duration = formatJobDuration(job.startDate, job.endDate);
+            return (
+              <div key={i} className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+                {job.title ? <h3 className="font-semibold">{job.title}</h3> : null}
+                {companyLine ? <p>{companyLine}</p> : null}
+                {dates ? (
+                  <p className="text-sm text-muted-foreground">
+                    {duration ? `${dates} ${duration}` : dates}
+                  </p>
+                ) : null}
+                {job.description ? (
+                  <p className="mt-2 whitespace-pre-line text-sm">{job.description}</p>
+                ) : null}
+              </div>
+            );
+          })}
+        </section>
+      ) : legacyExperience ? (
+        <ProfileWorkExperienceSection text={legacyExperience} />
+      ) : null}
 
       {education ? <ProfileEducationSection text={education} /> : null}
 

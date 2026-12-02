@@ -7,6 +7,22 @@ import { DeskPageHeader } from "@/components/desk-page-header";
 import { requireUser } from "@/lib/auth";
 import { listCandidates } from "@/lib/capture";
 
+function experienceQueryText(value: unknown) {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return "";
+  return value
+    .map((job) => {
+      if (!job || typeof job !== "object") return "";
+      const record = job as Record<string, unknown>;
+      return ["title", "company", "employmentType", "startDate", "endDate", "description"]
+        .map((key) => (typeof record[key] === "string" ? record[key] : ""))
+        .filter(Boolean)
+        .join(" ");
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+
 export default async function CandidatesPage({
   searchParams,
 }: {
@@ -26,7 +42,7 @@ export default async function CandidatesPage({
       person.skills,
       person.location,
       person.summary ?? "",
-      person.experience ?? "",
+      experienceQueryText(person.experience),
       person.education ?? "",
       person.certifications ?? "",
       person.rawText ?? "",
