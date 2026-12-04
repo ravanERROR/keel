@@ -1,5 +1,6 @@
 import { experienceTenureLabel, formatJobDuration } from "./linkedin-experience";
 import { parseEducationBlocks } from "./linkedin-text";
+import { listEmails, listPhones } from "./dedup";
 import { parseSkillsList } from "./skills";
 import {
   candidatePdfFilename,
@@ -39,6 +40,13 @@ export type CandidateResumeInput = {
 
 const MIDDLE_DOT = " \u00B7 ";
 const EN_DASH = " \u2013 ";
+
+function contactValues(value: unknown, list: (text: string) => string[]) {
+  const text = presentLine(value);
+  if (!text) return [];
+  const parts = list(text);
+  return parts.length ? parts : [text];
+}
 
 function presentLine(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -128,9 +136,11 @@ export function buildCandidateResume(input: CandidateResumeInput): CandidateResu
   const jobs = presentJobs(input.jobs);
   const education = presentEducation(input.education);
   const profileLabel = presentLine(input.profileUrl);
-  const contact = [presentLine(input.location), presentLine(input.email), presentLine(input.phone)].filter(
-    Boolean,
-  );
+  const contact = [
+    presentLine(input.location),
+    ...contactValues(input.email, listEmails),
+    ...contactValues(input.phone, listPhones),
+  ].filter(Boolean);
 
   return {
     fullName: presentLine(input.fullName),

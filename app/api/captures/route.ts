@@ -1,8 +1,33 @@
+import { appendFile, mkdir } from "node:fs/promises";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { captureProfile, findUserByToken } from "@/lib/capture";
 import { parseProfile } from "@/lib/profile-input";
 
+const CAPTURE_LOG = path.join(process.cwd(), "logs", "captures.jsonl");
+
+async function logCapture(payload: unknown) {
+  await mkdir(path.dirname(CAPTURE_LOG), { recursive: true });
+  await appendFile(CAPTURE_LOG, `${JSON.stringify(payload, null, 2)}\n\n`, "utf8");
+}
+
 export async function POST(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "invalid_profile", message: "Body must be JSON." },
+      { status: 400 },
+    );
+  }
+
+  try {
+    await logCapture(body);
+  } catch {
+    // Saving the profile still proceeds if the log file cannot be written.
+  }
+
   const header = request.headers.get("authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
   const user = token ? await findUserByToken(token) : null;
@@ -14,16 +39,6 @@ export async function POST(request: Request) {
         message: "That token was rejected. Copy a fresh one from Keel Settings.",
       },
       { status: 401 },
-    );
-  }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: "invalid_profile", message: "Body must be JSON." },
-      { status: 400 },
     );
   }
 

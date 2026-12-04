@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { findDuplicate, type DuplicateReason, type Identity } from "./dedup";
+import { findDuplicate, joinEmails, joinPhones, type DuplicateReason, type Identity } from "./dedup";
 import { getMongoDb } from "./db";
 
 export type ExperienceJob = {
@@ -156,8 +156,8 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     };
 
     const notes = mergeNotes(duplicate.record.notes, input.notes);
-    const email = pick(duplicate.record.email, input.email, 300);
-    const phone = pick(duplicate.record.phone, input.phone, 100);
+    const email = joinEmails(duplicate.record.email, input.email).slice(0, 500);
+    const phone = joinPhones(duplicate.record.phone, input.phone).slice(0, 200);
     const externalId = pick(duplicate.record.externalId, input.externalId, 300);
     const skills = pick(duplicate.record.skills, input.skills, 2000);
     const location = pick(duplicate.record.location, input.location, 120);

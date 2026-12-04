@@ -45,8 +45,8 @@ export function ProfileEducationSection({ text }: { text: string }) {
     <section className="flex flex-col gap-2">
       <h2 className="text-base font-semibold tracking-tight">Education</h2>
       <div className="flex flex-col gap-5 rounded-xl bg-card p-4 text-sm ring-1 ring-foreground/10">
-        {schools.map((school) => (
-          <ProfileEducationCard key={school.school} entry={school} />
+        {schools.map((school, index) => (
+          <ProfileEducationCard key={`${school.school}-${index}`} entry={school} />
         ))}
       </div>
     </section>

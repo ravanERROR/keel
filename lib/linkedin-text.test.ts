@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   cleanLinkedInText,
+  cleanProfileSummary,
   getProfileExperiencePresentation,
+  reflowHighlightText,
+  restoreHighlightTitle,
   groupProfileExperience,
   isLinkedInSource,
   normalizeLinkedInSkills,
+  completeTruncatedExperience,
   parseEducationBlocks,
   parseProfileEntry,
   splitProfileBlocks,
@@ -30,6 +34,97 @@ test("cleanLinkedInText removes labels and dedupes blocks", () => {
   assert.doesNotMatch(out, /Position title/);
   assert.doesNotMatch(out, /See more/i);
   assert.match(out, /Staff Engineer/);
+});
+
+test("cleanProfileSummary drops the LinkedIn section heading", () => {
+  const out = cleanProfileSummary("Summary\n\nI am an Oracle APEX developer.");
+  assert.equal(out, "I am an Oracle APEX developer.");
+  assert.equal(cleanProfileSummary("About\nBuilds data systems."), "Builds data systems.");
+});
+
+test("cleanProfileSummary joins search-highlight fragments", () => {
+  const broken = [
+    "Develop and enhance",
+    "",
+    "Oracle",
+    "",
+    "Application Express",
+    "",
+    "(",
+    "",
+    "APEX",
+    "",
+    ") applications.",
+  ].join("\n");
+  assert.equal(
+    cleanProfileSummary(broken),
+    "Develop and enhance Oracle Application Express ( APEX ) applications.",
+  );
+});
+
+test("reflowHighlightText joins highlighted words inside a job description", () => {
+  const broken = [
+    "Work in small team of developers converting",
+    "Oracle",
+    "Forms & Reports and Web DB code into",
+    "Oracle",
+    "APEX",
+    "pages. Develop custom",
+    "APEX",
+    "Office Print templates for usage in",
+    "Interactive Report",
+    "printing.",
+  ].join("\n");
+  assert.equal(
+    reflowHighlightText(broken),
+    "Work in small team of developers converting Oracle Forms & Reports and Web DB code into Oracle APEX pages. Develop custom APEX Office Print templates for usage in Interactive Report printing.",
+  );
+});
+
+test("restoreHighlightTitle rebuilds a title split by search highlights", () => {
+  const rawText = [
+    "Peraton",
+    "1 yr 3 mos",
+    "Senior",
+    "Oracle",
+    "APEX",
+    "Developer",
+    "Full-time",
+    "Dec 2024 – Feb 2026",
+    "Work in small team of developers converting",
+    "Oracle",
+    "Senior Developer",
+    "Dec 2024 – Feb 2026",
+    "Rewrote",
+    "Oracle",
+    "Forms & Reports based applications to support DOD clients.",
+  ].join("\n");
+  assert.equal(
+    restoreHighlightTitle(
+      {
+        title: "Developer",
+        company: "Peraton",
+        startDate: "Dec 2024",
+        endDate: "Feb 2026",
+        description: "Work in small team of developers converting\nOracle",
+      },
+      rawText,
+    ),
+    "Senior Oracle APEX Developer",
+  );
+  assert.equal(
+    restoreHighlightTitle(
+      {
+        title: "Senior Developer",
+        company: "Peraton",
+        startDate: "Dec 2024",
+        endDate: "Feb 2026",
+        description: "Rewrote\nOracle\nForms & Reports based applications to support DOD clients.",
+      },
+      rawText,
+    ),
+    "Senior Developer",
+  );
 });
 
 test("normalizeLinkedInSkills dedupes skills", () => {
@@ -232,6 +327,44 @@ test("parseEducationBlocks splits recruiter education into schools", () => {
   );
   assert.equal(schools[1].datesLine, "2020 – 2020");
   assert.equal(schools[1].body[0], "Caltech's CTME Model-Based Systems Engineering Certificate Program");
+});
+
+test("parseEducationBlocks reads pipe-separated recruiter schools", () => {
+  const schools = parseEducationBlocks(
+    "New England College | Master's Degree | COMPUTER AND INFORMATION SCIENCES AND SUPPORT SERVICES | 2021 – 2022; Vignan's LARA Institute of Technology & Science",
+  );
+  assert.equal(schools.length, 2);
+  assert.equal(schools[0].school, "New England College");
+  assert.equal(
+    schools[0].degreeLine,
+    "Master's Degree • COMPUTER AND INFORMATION SCIENCES AND SUPPORT SERVICES",
+  );
+  assert.equal(schools[0].datesLine, "2021 – 2022");
+  assert.equal(schools[1].school, "Vignan's LARA Institute of Technology & Science");
+  assert.equal(schools[1].degreeLine, undefined);
+});
+
+test("parseEducationBlocks keeps highlight words inside the degree", () => {
+  const schools = parseEducationBlocks(
+    "University of Maryland Baltimore County | Oracle Related to search terms in your query Certified Associates - 9i | Oracle Related to search terms in your query DBA/Developer Track | 2003 – 2005; American Institute of COSC | Master's degree; Information Technology | Grade | 3.26 GPA | 2001 – 2003",
+  );
+  assert.deepEqual(
+    schools.map((school) => school.school),
+    ["University of Maryland Baltimore County", "American Institute of COSC"],
+  );
+  assert.equal(schools[1].degreeLine, "Master's degree • Information Technology");
+  assert.equal(schools[1].datesLine, "2001 – 2003");
+  assert.deepEqual(schools[1].body, ["3.26 GPA"]);
+});
+
+test("completeTruncatedExperience finishes a description cut at 4000 characters", () => {
+  const body = `${"Led the data warehouse. ".repeat(180)}Participated in code reviews.`;
+  const raw = `${body}\n\nSkills:\nSQL`;
+  const cut = body.slice(0, 4000);
+  const restored = completeTruncatedExperience(cut, raw);
+  assert.match(restored, /Participated in code reviews/);
+  assert.doesNotMatch(restored, /Skills:/);
+  assert.equal(completeTruncatedExperience("Short role.", raw), "Short role.");
 });
 
 test("groupProfileExperience splits public profile employers", () => {

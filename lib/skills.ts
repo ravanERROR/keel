@@ -1,3 +1,4 @@
+import skillSet from "./skill-set.json" with { type: "json" };
 import { isProfileMetaLine, normalizeLinkedInSkills } from "./linkedin-text";
 
 const LINKEDIN_TITLE_PREFIX =
@@ -5,6 +6,17 @@ const LINKEDIN_TITLE_PREFIX =
 
 const SKILL_NOISE =
   /^(?:Company name|Related to search|Contributor|Volunteer Experience|Work experience|Experience|Education)$/i;
+
+const SKILL_DEGREE = /\b(?:bachelor|master(?:'s)?|degree|diploma|ph\.?\s*d|mba|doctorate)\b/i;
+const SKILL_SCHOOL = /\b(?:university|college|institute|academy)\b/i;
+
+function isNonSkillToken(token: string) {
+  const trimmed = token.trim();
+  if (!trimmed) return true;
+  if (SKILL_DEGREE.test(trimmed) || SKILL_SCHOOL.test(trimmed)) return true;
+  const letters = trimmed.replace(/[^A-Za-z]/g, "");
+  return letters.length >= 12 && letters === letters.toUpperCase();
+}
 
 const SKILL_HEADER = /^Skills\s*:\s*(.*)$/i;
 
@@ -15,7 +27,7 @@ function splitSkillTokens(fragment: string) {
   return fragment
     .split(/[,;|•·]/)
     .map((part) => part.trim())
-    .filter((part) => part.length > 0 && part.length <= 120);
+    .filter((part) => part.length > 0 && part.length <= 120 && !isNonSkillToken(part));
 }
 
 function isSkillSectionStopLine(line: string) {
@@ -23,6 +35,7 @@ function isSkillSectionStopLine(line: string) {
   if (!trimmed) return false;
   if (SKILL_HEADER.test(trimmed)) return true;
   if (SKILL_NOISE.test(trimmed)) return true;
+  if (isNonSkillToken(trimmed)) return true;
   if (LINKEDIN_TITLE_PREFIX.test(trimmed)) return true;
   if (isProfileMetaLine(trimmed)) return true;
   if (
@@ -80,7 +93,7 @@ function splitExplicitSkills(skills: string) {
   return normalizeLinkedInSkills(skills)
     .split(",")
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter((part) => part && !isNonSkillToken(part));
 }
 
 const STRUCTURED_SKILL_FIELDS = ["experience", "education", "certifications"] as const;
@@ -147,4 +160,100 @@ export function aggregateProfileSkills(
 
 export function parseSkillsList(skills: string) {
   return mergeSkillsDedupe(splitExplicitSkills(skills));
+}
+
+/** One skill set. Title words are looked up in this array. */
+export const SKILL_SET: readonly string[] = skillSet;
+
+const SKILL_LOOKUP = new Map<string, string>();
+for (const skill of SKILL_SET) {
+  const key = skill.trim().toLowerCase().replace(/\s+/g, " ");
+  if (key) SKILL_LOOKUP.set(key, skill);
+}
+
+const MAX_SKILL_WORDS = Math.max(1, ...SKILL_SET.map((skill) => skill.trim().split(/\s+/).length));
+
+function skillLookupKey(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/** Split a title into words. PL/SQL, C#, C++, .NET, and Node.js stay one word. */
+function titleWords(text: string) {
+  return text
+    .split(/[^A-Za-z0-9.+#/]+/)
+    .map((token) => {
+      let word = token;
+      while (word.endsWith(".") && !SKILL_LOOKUP.has(skillLookupKey(word))) word = word.slice(0, -1);
+      while (word.startsWith(".") && !SKILL_LOOKUP.has(skillLookupKey(word))) word = word.slice(1);
+      return word;
+    })
+    .filter((word) => word.length > 0);
+}
+
+/** Skills from the set whose words appear in the text. */
+export function skillsMentionedInText(text: string) {
+  const words = titleWords(text);
+  const found: string[] = [];
+  const seen = new Set<string>();
+  let index = 0;
+
+  while (index < words.length) {
+    let matchedLength = 0;
+    let matchedSkill = "";
+    const limit = Math.min(MAX_SKILL_WORDS, words.length - index);
+    for (let length = limit; length >= 1; length--) {
+      const phrase = words.slice(index, index + length).join(" ");
+      const skill = SKILL_LOOKUP.get(skillLookupKey(phrase));
+      if (!skill) continue;
+      matchedLength = length;
+      matchedSkill = skill;
+      break;
+    }
+    if (!matchedLength) {
+      index += 1;
+      continue;
+    }
+    const key = skillLookupKey(matchedSkill);
+    if (!seen.has(key)) {
+      seen.add(key);
+      found.push(matchedSkill);
+    }
+    index += matchedLength;
+  }
+
+  return found;
+}
+
+function isSkillOnlySegment(segment: string) {
+  const found = skillsMentionedInText(segment);
+  if (!found.length) return false;
+  let rest = segment;
+  for (const skill of found) {
+    rest = rest.replace(new RegExp(skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), " ");
+  }
+  rest = rest.replace(/\b\d+[a-z]?\b/gi, " ").replace(/[^a-z0-9]+/gi, " ").trim();
+  return rest.length === 0;
+}
+
+/** Drop headline segments that are only skills. Keep the job-title segments. */
+export function filterSkillSegmentsFromTitle(title: string) {
+  const segments = title.split("|").map((part) => part.trim()).filter(Boolean);
+  if (segments.length < 2) return title.trim();
+  const kept = segments.filter((segment) => !isSkillOnlySegment(segment));
+  return (kept.length ? kept : segments.slice(0, 1)).join(" | ");
+}
+
+/** Add catalog skills found in titles when that skill is not already in the skills set. */
+export function absorbSkillsFromTitles(skills: string, titles: string[]) {
+  const existing = new Set(parseSkillsList(skills).map((skill) => skill.toLowerCase()));
+  const added: string[] = [];
+  for (const title of titles) {
+    for (const skill of skillsMentionedInText(title)) {
+      const key = skill.toLowerCase();
+      if (existing.has(key)) continue;
+      existing.add(key);
+      added.push(skill);
+    }
+  }
+  return mergeSkillsDedupe([...parseSkillsList(skills), ...added]).join(", ");
 }

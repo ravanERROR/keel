@@ -3,7 +3,6 @@ import "server-only";
 import { Db, MongoClient } from "mongodb";
 import { randomBytes, randomUUID } from "node:crypto";
 import { hashPassword } from "./passwords";
-import { profileUrl, SAMPLE_PROFILES } from "./sample-profiles";
 
 export const NORTHWIND_ID = "northwind";
 const ADMIN_EMAIL = "rina@northwind.example";
@@ -121,38 +120,16 @@ async function seedDatabase(db: Db) {
     ["elena.voss@example.com", "SQL, Excel, Tableau", "Austin, TX"],
   ] as const;
   for (const [email, skills, location] of knownProfiles) {
+    const row = await candidates.findOne({ email });
+    if (!row) continue;
     await candidates.updateOne(
       { email },
       {
         $set: {
-          skills: await candidates.findOne({ email }).then((row) => row?.skills || skills),
-          location: await candidates.findOne({ email }).then((row) => row?.location || location),
+          skills: row.skills || skills,
+          location: row.location || location,
         },
       },
-    );
-  }
-
-  const priya = SAMPLE_PROFILES.find((profile) => profile.alreadyOnDesk);
-  if (priya) {
-    await candidates.updateOne(
-      { email: priya.email },
-      {
-        $setOnInsert: {
-          id: randomUUID(),
-          fullName: priya.fullName,
-          email: priya.email,
-          phone: priya.phone,
-          title: priya.title,
-          source: priya.source,
-          profileUrl: profileUrl(priya.slug),
-          notes: "Imported before this demo. Saving her again should block the credit.",
-          skills: "Java, Spring, SQL, AWS",
-          location: "Austin, TX",
-          companyId: NORTHWIND_ID,
-          createdAt: Date.now() - 1000 * 60 * 60 * 24 * 12,
-        },
-      },
-      { upsert: true },
     );
   }
 }

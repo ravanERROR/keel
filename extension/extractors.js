@@ -2,13 +2,53 @@ function text(root, selector) {
   return (root.querySelector(selector)?.textContent || "").trim();
 }
 
+const HIGHLIGHT_STRUCTURAL =
+  /^(?:full-time|part-time|contract|internship|freelance|self-employed|temporary|indirect contract|\d+ (?:yrs?|mos?)(?: \d+ mos?)?|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\b.*)$/i;
+
+function isLeafChip(block) {
+  if (!block || block.tagName !== "DIV") return false;
+  if (block.querySelector("div, p, li, ul, ol, h1, h2, h3, h4, h5, h6, section, article, table, tr, br")) return false;
+  const text = (block.textContent || "").replace(/\s+/g, " ").trim();
+  return text.length > 0 && text.length <= 48 && !HIGHLIGHT_STRUCTURAL.test(text);
+}
+
+function inlineChipSet(root) {
+  const chips = new Set();
+  root.querySelectorAll("div").forEach((block) => {
+    if (!isLeafChip(block)) return;
+    const parent = block.parentElement;
+    if (!parent) return;
+    const divs = [...parent.children].filter((el) => el.tagName === "DIV");
+    const chipDivs = divs.filter(isLeafChip);
+    if (chipDivs.length >= 2 && chipDivs.length / divs.length >= 0.5) {
+      chipDivs.forEach((chip) => chips.add(chip));
+    }
+  });
+  return chips;
+}
+
+function spaceInlineHighlights(clone, doc) {
+  clone.querySelectorAll("span, mark, strong, b, em, a").forEach((node) => {
+    const text = (node.textContent || "").trim();
+    if (!text || text.length > 48 || node.querySelector("div, p, li")) return;
+    node.prepend(doc.createTextNode(" "));
+    node.append(doc.createTextNode(" "));
+  });
+  inlineChipSet(clone).forEach((chip) => {
+    chip.prepend(doc.createTextNode(" "));
+    chip.append(doc.createTextNode(" "));
+  });
+}
+
 function firstText(root, selectors) {
   for (const sel of selectors) {
     const el = root.querySelector(sel);
-    if (el && el.textContent) {
-      const val = el.textContent.trim();
-      if (val) return val;
-    }
+    if (!el) continue;
+    const doc = el.ownerDocument || document;
+    const clone = el.cloneNode(true);
+    spaceInlineHighlights(clone, doc);
+    const val = (clone.textContent || "").replace(/\s+/g, " ").trim();
+    if (val) return val;
   }
   return "";
 }
@@ -20,28 +60,58 @@ function collectText(root, selector, max = 15) {
   return [...new Set(items)].slice(0, max).join(", ");
 }
 
-function extractEmail(root) {
-  const mailto = root.querySelector('a[href^="mailto:"]');
-  if (mailto) {
-    const href = mailto.getAttribute("href") || "";
-    const clean = href.replace(/^mailto:/i, "").split("?")[0].trim();
-    if (clean.includes("@")) return clean;
-  }
-  const textContent = root.innerText || root.textContent || "";
-  const match = textContent.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-  return match ? match[0] : "";
+const EMAIL_LINE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+function phoneKey(value) {
+  const digits = value.replace(/\D/g, "");
+  return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
 }
 
-function extractPhone(root) {
-  const tel = root.querySelector('a[href^="tel:"]');
-  if (tel) {
-    const href = tel.getAttribute("href") || "";
-    const clean = href.replace(/^tel:/i, "").trim();
-    if (clean.replace(/\D/g, "").length >= 7) return clean;
+function collectEmails(root) {
+  const found = [];
+  const seen = new Set();
+  const add = (value) => {
+    for (const email of String(value || "").match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || []) {
+      const key = email.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push(email);
+    }
+  };
+  root.querySelectorAll('a[href^="mailto:"]').forEach((el) => {
+    add((el.getAttribute("href") || "").replace(/^mailto:/i, "").split("?")[0]);
+  });
+  root.querySelectorAll(
+    '[data-test-email], [data-testid="candidate-email"], .contact-email, [data-qa="email"], .user-email, .harbor-email',
+  ).forEach((el) => add(el.textContent));
+  for (const line of (root.innerText || root.textContent || "").split(/\n/)) {
+    const trimmed = line.trim();
+    if (EMAIL_LINE.test(trimmed)) add(trimmed);
   }
-  const textContent = root.innerText || root.textContent || "";
-  const match = textContent.match(/(?:\+?\d{1,3}[-.\s]?)?\(?\d{2,4}\)?[-.\s]?\d{3,4}[-.\s]?\d{3,4}/);
-  return match ? match[0].trim() : "";
+  return found.join(", ");
+}
+
+function collectPhones(root) {
+  const found = [];
+  const seen = new Set();
+  const add = (value) => {
+    for (const line of String(value || "").split(/\n/)) {
+      const phone = line.replace(/\s*\((?:cell|mobile|home|work|phone)\)\s*/gi, " ").trim();
+      if (!phone || /[a-z]/i.test(phone) || !/^\+?[\d\s().-]+$/.test(phone)) continue;
+      const key = phoneKey(phone);
+      if (key.length < 10 || key.length > 15 || seen.has(key)) continue;
+      seen.add(key);
+      found.push(phone);
+    }
+  };
+  root.querySelectorAll('a[href^="tel:"]').forEach((el) => {
+    add((el.getAttribute("href") || "").replace(/^tel:/i, "").trim());
+  });
+  root.querySelectorAll(
+    '[data-test-phone], [data-testid="candidate-phone"], .contact-phone, [data-qa="phone"], .user-phone, .harbor-phone',
+  ).forEach((el) => add(el.textContent));
+  add(root.innerText || root.textContent || "");
+  return found.join(", ");
 }
 
 function hashString(str) {
@@ -61,9 +131,14 @@ function extractCleanText(el, max = 15000) {
     .querySelectorAll(".visually-hidden, .sr-only, script, style, noscript, svg")
     .forEach((node) => node.remove());
   clone.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+  const chips = inlineChipSet(clone);
+  spaceInlineHighlights(clone, doc);
   clone
     .querySelectorAll("p, div, li, h1, h2, h3, h4, h5, section, article, tr")
-    .forEach((block) => block.prepend(doc.createTextNode("\n")));
+    .forEach((block) => {
+      if (chips.has(block)) return;
+      block.prepend(doc.createTextNode("\n"));
+    });
   const cleaned = (clone.textContent || "")
     .replace(/\r/g, "")
     .replace(/[ \t]+\n/g, "\n")
@@ -117,6 +192,27 @@ function stripLeadingHeading(textValue, headingRegex) {
     lines.shift();
   }
   return lines.join("\n").trim();
+}
+
+function reflowHighlightFragments(textValue) {
+  const lines = String(textValue || "").split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 3) return String(textValue || "").trim();
+  const shortLines = lines.filter((line) => line.length <= 40).length;
+  if (shortLines / lines.length < 0.6) return String(textValue || "").trim();
+  const paragraphs = [];
+  let sentence = "";
+  const push = () => {
+    const joined = sentence.replace(/\s+/g, " ").trim();
+    if (joined) paragraphs.push(joined);
+    sentence = "";
+  };
+  for (const line of lines) {
+    if (sentence && line.length > 80) push();
+    sentence = sentence ? `${sentence} ${line}` : line;
+    if (line.length > 40 && /[.!?]["']?$/.test(line)) push();
+  }
+  push();
+  return paragraphs.join("\n\n");
 }
 
 function jobsFromExperienceText(textValue, pageText) {
@@ -256,9 +352,14 @@ function extractLinkedInCleanText(el, max = 15000) {
     )
     .forEach((node) => node.remove());
   clone.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+  const chips = inlineChipSet(clone);
+  spaceInlineHighlights(clone, doc);
   clone
     .querySelectorAll("p, div, li, h1, h2, h3, h4, h5, section, article, tr")
-    .forEach((block) => block.prepend(doc.createTextNode("\n")));
+    .forEach((block) => {
+      if (chips.has(block)) return;
+      block.prepend(doc.createTextNode("\n"));
+    });
   const cleaned = (clone.textContent || "")
     .replace(/\r/g, "")
     .replace(/[ \t]+\n/g, "\n")
@@ -267,6 +368,147 @@ function extractLinkedInCleanText(el, max = 15000) {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return cleanLinkedInText(cleaned.slice(0, max));
+}
+
+function splitSkillLine(raw) {
+  if (!raw) return [];
+  return String(raw)
+    .replace(/^skills\s*:\s*/i, "")
+    .split(/\s*[•·]\s*/)
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter((part) => part && !/^skills$/i.test(part) && part.length <= 80);
+}
+
+function skillsFromNode(node) {
+  const raw = (node.innerText || "").replace(/\s+/g, " ").trim();
+  const fromLine = splitSkillLine(raw);
+  if (fromLine.length >= 2) return fromLine;
+  const chips = Array.from(node.children)
+    .map((el) => (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim())
+    .filter((value) => value && !/^skills:?$/i.test(value) && value !== "•" && value !== "·" && value.length <= 80);
+  return chips.length >= 2 ? chips : [];
+}
+
+function collectRecruiterSkills(container) {
+  const nodes = container.querySelectorAll("span, div, p, li");
+  let best = [];
+  let bestLength = Infinity;
+  for (const node of nodes) {
+    const raw = (node.innerText || "").replace(/\s+/g, " ").trim();
+    if (!/^skills\s*:/i.test(raw) || raw.length > 500) continue;
+    const skills = skillsFromNode(node);
+    if (skills.length < 2) continue;
+    if (raw.length < bestLength) {
+      best = skills;
+      bestLength = raw.length;
+    }
+  }
+  if (best.length >= 2) return [...new Set(best)].join(", ");
+
+  return collectText(
+    container,
+    '[data-test-profile-skills-card] [data-test-skill-entity-skill-name], [data-test-skill-entity-skill-name]',
+    50
+  );
+}
+
+function isRecruiterDegreeLine(line) {
+  return /\b(bachelor|master|degree|diploma|ph\.?\s*d|mba|b\.?\s?tech|m\.?\s?tech|associate|doctorate|high school)\b/i.test(line);
+}
+
+function isRecruiterDateLine(line) {
+  return /\b(19|20)\d{2}\b/.test(line) && line.length <= 48 && !isRecruiterDegreeLine(line);
+}
+
+function isRecruiterFieldLine(line) {
+  const letters = line.replace(/[^A-Za-z]/g, "");
+  return letters.length >= 8 && letters === letters.toUpperCase();
+}
+
+function educationEntriesFromText(text) {
+  const lines = String(text || "")
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => line && line.length > 2 && !/^education$/i.test(line));
+  const entries = [];
+  let current = [];
+  const flush = () => {
+    if (current.length) entries.push(current.join(" | "));
+    current = [];
+  };
+  for (const line of lines) {
+    const pieces = line
+      .split(/\s*[•·]\s*/)
+      .map((piece) => piece.replace(/\s+/g, " ").trim())
+      .filter((piece) => piece && piece.length > 2 && !/^education$/i.test(piece));
+    if (!pieces.length) continue;
+    if (pieces.length === 1 && isRecruiterDateLine(pieces[0])) {
+      current.push(pieces[0]);
+      flush();
+      continue;
+    }
+    const startsSchool = current.length > 0
+      && !isRecruiterDegreeLine(pieces[0])
+      && !isRecruiterFieldLine(pieces[0])
+      && current.some((part) => isRecruiterDegreeLine(part) || isRecruiterFieldLine(part) || isRecruiterDateLine(part));
+    if (startsSchool) flush();
+    for (const piece of pieces) {
+      if (!current.includes(piece)) current.push(piece);
+    }
+  }
+  flush();
+  return entries;
+}
+
+function formatRecruiterEducationItem(el) {
+  const school = firstText(el, [
+    '[data-test-education-entity-school-name]',
+    '[data-test-school-name]',
+  ]);
+  const degree = firstText(el, [
+    '[data-test-education-entity-degree-name]',
+    '[data-test-degree-name]',
+  ]);
+  const field = firstText(el, [
+    '[data-test-education-entity-field-of-study]',
+    '[data-test-field-of-study]',
+  ]);
+  const dates = firstText(el, [
+    '[data-test-education-entity-dates]',
+    '[data-test-date-range]',
+  ]);
+  const fromText = educationEntriesFromText(extractLinkedInCleanText(el, 800));
+  if (fromText.length > 1) return fromText.join("; ");
+  const structured = [school, degree, field, dates].filter(Boolean);
+  if (structured.length) return structured.join(" | ");
+  return fromText.join("; ");
+}
+
+function collectRecruiterEducation(container, max = 5000) {
+  const itemSelectors = [
+    '[data-test-education-item]',
+    '[data-test-education-entity]',
+    '[data-test-profile-education-card] li',
+    '[data-test-education-card] li',
+  ];
+  let items = [];
+  for (const sel of itemSelectors) {
+    items = Array.from(container.querySelectorAll(sel));
+    if (items.length) break;
+  }
+  items = items.filter((el) => !items.some((other) => other !== el && el.contains(other)));
+  if (items.length) {
+    const blocks = [...new Set(items.map(formatRecruiterEducationItem).filter(Boolean))];
+    if (blocks.length) return blocks.join("; ").slice(0, max);
+  }
+  const cardText = collectCleanSections(
+    container,
+    ['[data-test-education-card]', '[data-test-profile-education-card]'],
+    max
+  );
+  const entries = educationEntriesFromText(cleanLinkedInText(cardText));
+  if (entries.length) return entries.join("; ").slice(0, max);
+  return cleanLinkedInText(cardText);
 }
 
 function collectLinkedInEducation(eduSection, max = 5000) {
@@ -375,8 +617,8 @@ globalThis.KEEL_EXTRACTORS = [
 
       const skills = collectText(container, '[data-testid="skill-chip"], .skill-pill, [class*="SkillChip"], .skills-section li, #skills-items li, [data-testid="resume-skills"] li, .chip', 50)
         || firstCleanText(container, ['[data-testid="resume-skills"]', '#skills-items', '.skills-content'], 2000);
-      const email = firstText(container, ['[data-testid="candidate-email"]', '.contact-email']) || extractEmail(container);
-      const phone = firstText(container, ['[data-testid="candidate-phone"]', '.contact-phone']) || extractPhone(container);
+      const email = collectEmails(container);
+      const phone = collectPhones(container);
 
       const summary = firstCleanText(container, [
         '[data-testid="resume-summary"]',
@@ -474,6 +716,8 @@ globalThis.KEEL_EXTRACTORS = [
         pageTitleLocation = titleParts[2] || "";
       }
 
+      // While Recruiter is still loading, the tab title is the product name, not a person.
+      if (/^(?:\(\d+\)\s*)?(?:LinkedIn\b|Talent Solutions$|Recruiter$)/i.test(pageTitleName)) pageTitleName = "";
       const resolvedFullName = fullName || pageTitleName;
       if (!resolvedFullName) return null;
 
@@ -502,7 +746,7 @@ globalThis.KEEL_EXTRACTORS = [
 
       const skillsSection = findSectionByHeading(container, ["skills"], /^skills$/i);
       const skills = isTalentProfile
-        ? collectText(container, '[data-test-profile-skills-card] [data-test-skill-entity-skill-name]', 50)
+        ? collectRecruiterSkills(container)
         : collectText(skillsSection || container, '#skills .pv-skill-category-entity__name, .pvs-list__item .t-bold span[aria-hidden=true], .pv-skill-category-entity__name, [data-field="skill_name"]', 50);
 
       const aboutSection = findSectionByHeading(container, ["about"], /^about$/i);
@@ -516,11 +760,14 @@ globalThis.KEEL_EXTRACTORS = [
         container.querySelector("#profile-content") ||
         container;
 
-      const summary = isTalentProfile
-        ? cleanLinkedInText(
-            firstCleanText(container, ['[data-test-summary-card]', '[data-test-profile-summary]', 'section[class*="summary"]'], 4000)
-          )
-        : stripLeadingHeading(extractLinkedInCleanText(aboutSection, 4000), /^about$/i);
+      const summary = reflowHighlightFragments(stripLeadingHeading(
+        isTalentProfile
+          ? cleanLinkedInText(
+              firstCleanText(container, ['[data-test-summary-card]', '[data-test-profile-summary]', 'section[class*="summary"]'], 4000)
+            )
+          : extractLinkedInCleanText(aboutSection, 4000),
+        /^(?:summary|about)$/i,
+      ));
 
       let experienceText = expSection
         ? stripLeadingHeading(cleanLinkedInText(expSection.innerText || ""), /^experience$/i)
@@ -535,10 +782,8 @@ globalThis.KEEL_EXTRACTORS = [
         );
       }
       const education = isTalentProfile
-        ? cleanLinkedInText(
-            collectCleanSections(container, ['[data-test-education-card]', '[data-test-profile-education-card]'], 5000)
-              || stripLeadingHeading(extractLinkedInCleanText(eduSection, 5000), /^education$/i)
-          )
+        ? collectRecruiterEducation(container, 5000)
+          || stripLeadingHeading(extractLinkedInCleanText(eduSection, 5000), /^education$/i)
         : stripLeadingHeading(collectLinkedInEducation(eduSection, 5000), /^education$/i);
 
       const rawText = extractLinkedInCleanText(profileMain, 60000);
@@ -565,8 +810,8 @@ globalThis.KEEL_EXTRACTORS = [
       const pathParts = location.pathname.split("/").filter(Boolean);
       const recruiterProfileIndex = pathParts.findIndex((part) => part === "profile");
       const idPart = (recruiterProfileIndex >= 0 ? pathParts[recruiterProfileIndex + 1] : "") || pathParts.at(-1) || hashString(resolvedFullName + locationVal);
-      const email = firstText(container, ['[data-test-email]', '[data-test-contact-info] a[href^="mailto:"]']) || extractEmail(container);
-      const phone = firstText(container, ['[data-test-phone]', '[data-test-contact-info] a[href^="tel:"]']) || extractPhone(container);
+      const email = collectEmails(container);
+      const phone = collectPhones(container);
       const linkedInSkills = skills
         ? [...new Set(skills.split(",").map((s) => cleanLinkedInText(s)).filter(Boolean))].join(", ")
         : "";
@@ -626,8 +871,8 @@ globalThis.KEEL_EXTRACTORS = [
       ]);
 
       const skills = collectText(container, '.key-skills .chip, .skills-container span, .keySkill span, .chip, .tag, [class*="skill"]', 50);
-      const email = firstText(container, ['.email', '[data-qa="email"]', '.user-email']) || extractEmail(container);
-      const phone = firstText(container, ['.phone', '.mobile', '[data-qa="phone"]', '.user-phone']) || extractPhone(container);
+      const email = collectEmails(container);
+      const phone = collectPhones(container);
 
       const summary = firstCleanText(container, [
         '.resume-headline',

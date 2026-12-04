@@ -23,7 +23,7 @@ export const SAMPLE_PROFILES: SampleProfile[] = [
     summary:
       "Eight years building Java services for healthcare staffing clients, including the ATS feed Northwind already pays to search.",
     skills: ["Java", "Spring", "SQL", "AWS"],
-    alreadyOnDesk: true,
+    alreadyOnDesk: false,
   },
   {
     slug: "marcus-hale",

@@ -1,8 +1,16 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { getMongoDb } from "@/lib/db";
 import { SAMPLE_PROFILES } from "@/lib/sample-profiles";
 
-export default function BoardPage() {
+export default async function BoardPage() {
+  const db = await getMongoDb();
+  const saved = await db
+    .collection("candidates")
+    .find({ email: { $in: SAMPLE_PROFILES.map((profile) => profile.email) } })
+    .project({ email: 1 })
+    .toArray();
+  const onDesk = new Set(saved.map((row) => String(row.email ?? "").trim().toLowerCase()));
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -25,8 +33,8 @@ export default function BoardPage() {
                   <p className="text-sm text-muted-foreground">{profile.title}</p>
                   <p className="mt-2 text-sm">{profile.location}</p>
                 </div>
-                <Badge variant={profile.alreadyOnDesk ? "secondary" : "default"}>
-                  {profile.alreadyOnDesk ? "Already on desk" : "New"}
+                <Badge variant={onDesk.has(profile.email.toLowerCase()) ? "secondary" : "default"}>
+                  {onDesk.has(profile.email.toLowerCase()) ? "Already on desk" : "New"}
                 </Badge>
               </div>
             </Link>

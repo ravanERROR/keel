@@ -14,12 +14,13 @@ import type { ExperienceJob } from "@/lib/capture";
 import { getMongoDb } from "@/lib/db";
 import { formatWhen } from "@/lib/format";
 import { experienceTenureLabel, formatJobDuration } from "@/lib/linkedin-experience";
-import { cleanLinkedInText, isLinkedInSource } from "@/lib/linkedin-text";
-import { aggregateProfileSkills } from "@/lib/skills";
+import { cleanLinkedInText, cleanProfileSummary, completeTruncatedExperience, isLinkedInSource, reflowHighlightText, restoreHighlightTitle } from "@/lib/linkedin-text";
+import { absorbSkillsFromTitles, aggregateProfileSkills, filterSkillSegmentsFromTitle } from "@/lib/skills";
 import { DownloadCandidatePdfButton } from "@/components/download-candidate-pdf";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { buildCandidateResume, externalProfileHref } from "@/lib/candidate-resume";
+import { emailsInText, joinEmails, joinPhones, listEmails, listPhones, phonesInText } from "@/lib/dedup";
 
 function experiencePart(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
@@ -60,15 +61,26 @@ export default async function CandidatePage({
   const linkedIn = isLinkedInSource(String(person.source ?? ""), String(person.profileUrl ?? ""));
   const clean = (value: string | undefined) =>
     linkedIn && value ? cleanLinkedInText(value) : (value ?? "");
-  const summary = clean(person.summary as string | undefined);
-  const experienceJobs = experienceJobsFrom(person.experience);
-  const experienceTenure = experienceTenureLabel(experienceJobs);
+  const summary = linkedIn
+    ? cleanProfileSummary(String(person.summary ?? ""))
+    : String(person.summary ?? "");
   const legacyExperience = typeof person.experience === "string" ? clean(person.experience) : "";
   const education = clean(person.education as string | undefined);
   const certifications = clean(person.certifications as string | undefined);
   const languages = clean(person.languages as string | undefined);
   const rawText = clean(person.rawText as string | undefined);
-  const skills = linkedIn
+  const experienceJobs = experienceJobsFrom(person.experience).map((job) => {
+    const description = completeTruncatedExperience(job.description, rawText);
+    if (!linkedIn) return { ...job, description };
+    return {
+      ...job,
+      title: restoreHighlightTitle({ ...job, description }, rawText),
+      description: reflowHighlightText(description),
+    };
+  });
+  const experienceTenure = experienceTenureLabel(experienceJobs);
+  const storedTitle = typeof person.title === "string" ? person.title : "";
+  const collectedSkills = linkedIn
     ? aggregateProfileSkills({
         skills: String(person.skills ?? ""),
         experience: legacyExperience,
@@ -77,14 +89,29 @@ export default async function CandidatePage({
         rawText,
       })
     : String(person.skills ?? "");
+  const skills = absorbSkillsFromTitles(collectedSkills, [
+    storedTitle,
+    ...experienceJobs.map((job) => job.title),
+  ]);
+  const displayTitle = filterSkillSegmentsFromTitle(storedTitle);
+  const emailValue = joinEmails(
+    typeof person.email === "string" ? person.email : "",
+    emailsInText(rawText).join("\n"),
+  );
+  const phoneValue = joinPhones(
+    typeof person.phone === "string" ? person.phone : "",
+    phonesInText(rawText).join("\n"),
+  );
+  const emailLines = listEmails(emailValue);
+  const phoneLines = listPhones(phoneValue);
   const profileLabel = typeof person.profileUrl === "string" ? person.profileUrl.trim() : "";
   const profileHref = externalProfileHref(profileLabel);
   const resume = buildCandidateResume({
     fullName: typeof person.fullName === "string" ? person.fullName : "",
-    title: typeof person.title === "string" ? person.title : "",
+    title: displayTitle,
     location: typeof person.location === "string" ? person.location : "",
-    email: typeof person.email === "string" ? person.email : "",
-    phone: typeof person.phone === "string" ? person.phone : "",
+    email: emailValue,
+    phone: phoneValue,
     profileUrl: typeof person.profileUrl === "string" ? person.profileUrl : "",
     summary,
     jobs: experienceJobs,
@@ -110,9 +137,9 @@ export default async function CandidatePage({
           <DownloadCandidatePdfButton resume={resume} />
         </div>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          {person.title ? (
+          {displayTitle ? (
             <>
-              <span className="text-foreground/90">{person.title}</span>
+              <span className="text-foreground/90">{displayTitle}</span>
               <span aria-hidden> · </span>
             </>
           ) : null}
@@ -132,11 +159,19 @@ export default async function CandidatePage({
       <ProfileContactCard>
         <div>
           <dt className="text-muted-foreground">Email</dt>
-          <dd>{person.email || "Not captured"}</dd>
+          <dd>
+            {emailLines.length
+              ? emailLines.map((email) => <div key={email}>{email}</div>)
+              : "Not captured"}
+          </dd>
         </div>
         <div>
           <dt className="text-muted-foreground">Phone</dt>
-          <dd>{person.phone || "Not captured"}</dd>
+          <dd>
+            {phoneLines.length
+              ? phoneLines.map((phone) => <div key={phone}>{phone}</div>)
+              : "Not captured"}
+          </dd>
         </div>
         {skills ? (
           <ProfileSkills skills={skills} />

@@ -21,6 +21,30 @@ test("email match wins before phone", () => {
   assert.equal(hit?.reason, "email");
 });
 
+test("a second email or phone still matches the saved contact", () => {
+  const hit = findDuplicate(
+    {
+      email: "other@example.com, Priya.Nair@example.com",
+      phone: "+17373219268",
+      fullName: "Someone Else",
+      profileUrl: "http://other.example/x",
+    },
+    [priya],
+  );
+  assert.equal(hit?.reason, "email");
+
+  const byPhone = findDuplicate(
+    {
+      email: "other@example.com",
+      phone: "+19995550199, +1 (512) 555-0142",
+      fullName: "Someone Else",
+      profileUrl: "http://other.example/x",
+    },
+    [priya],
+  );
+  assert.equal(byPhone?.reason, "phone");
+});
+
 test("phone match ignores formatting", () => {
   const hit = findDuplicate(
     {

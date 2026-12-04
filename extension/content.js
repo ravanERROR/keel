@@ -1,7 +1,12 @@
 (function () {
+  if (globalThis.__keelAssistStarted) return;
+  globalThis.__keelAssistStarted = true;
+
   let currentHost = null;
   let lastProfileName = "";
+  let lastSentSignature = "";
   let navTimer = null;
+  let autoSaveTimer = null;
 
   function runExtractor() {
     const extractors = globalThis.KEEL_EXTRACTORS || [];
@@ -19,10 +24,28 @@
     currentHost = null;
   }
 
+  // Small self-dismissing message, used instead of the panel when auto-save is on.
+  function showToast(message, isError = false) {
+    document.getElementById("keel-assist-toast")?.remove();
+    const toast = document.createElement("div");
+    toast.id = "keel-assist-toast";
+    const shadow = toast.attachShadow({ mode: "closed" });
+    const box = document.createElement("div");
+    box.setAttribute("role", "status");
+    box.textContent = message;
+    box.style.cssText =
+      "position:fixed;right:16px;top:16px;z-index:2147483647;max-width:min(340px,calc(100vw - 32px));" +
+      "padding:12px 16px;border-radius:10px;color:#f7f6f1;font:14px/1.4 ui-sans-serif,system-ui,sans-serif;" +
+      `box-shadow:0 12px 40px rgba(28,43,40,0.25);background:${isError ? "#8d2b1f" : "#1f4f49"};`;
+    shadow.append(box);
+    document.body.append(toast);
+    setTimeout(() => toast.remove(), isError ? 8000 : 4000);
+  }
+
   function initKeelAssist(attempt = 0) {
     const extracted = runExtractor();
     if (!extracted || extracted.fullName === lastProfileName) {
-      if (attempt < 5) {
+      if (attempt < 15) {
         navTimer = setTimeout(() => initKeelAssist(attempt + 1), 800);
         return;
       }
@@ -41,6 +64,7 @@
 
     const host = document.createElement("div");
     host.id = "keel-assist-host";
+    host.style.display = "none"; // shown only when auto-save is off
     document.body.append(host);
     currentHost = host;
 
@@ -51,7 +75,7 @@
         .panel {
           position: fixed;
           right: 16px;
-          bottom: 16px;
+          top: 16px;
           z-index: 2147483647;
           width: min(340px, calc(100vw - 32px));
           max-height: calc(100vh - 32px);
@@ -256,8 +280,6 @@
       tokenErrorBox.style.display = "none";
     }
 
-    const sessionKey = `keel_autosaved_${extracted.board}_${extracted.externalId}`;
-
     function executeSave(isAuto = false) {
       const fresh = runExtractor();
       if (fresh?.externalId === extracted.externalId) {
@@ -267,6 +289,8 @@
             el.value = nextVal;
           }
         };
+        refreshField("name", extracted.fullName, fresh.fullName);
+        refreshField("title", extracted.title, fresh.title);
         refreshField("email", extracted.email, fresh.email);
         refreshField("phone", extracted.phone, fresh.phone);
         refreshField("skills", extracted.skills, fresh.skills);
@@ -307,6 +331,27 @@
         source: extracted.source,
         profileUrl: extracted.profileUrl,
       };
+      const name = profile.fullName.trim() || "This";
+      const email = profile.email.trim();
+      const phoneDigits = profile.phone.replace(/\D/g, "");
+      if (!email.includes("@") || phoneDigits.length < 7) {
+        button.disabled = false;
+        status.classList.add("bad");
+        status.textContent = isAuto
+          ? "Not saved: this profile needs both an email and a phone number."
+          : "Add both an email and a phone number before saving.";
+        if (isAuto) showToast(`${name} profile not saved: email and phone are required`, true);
+        return;
+      }
+      const signature = profile.externalId || profile.profileUrl || name;
+      if (signature === lastSentSignature) {
+        button.disabled = false;
+        status.textContent = isAuto
+          ? "⚡ Already sent this profile."
+          : "Already sent this profile.";
+        return;
+      }
+      lastSentSignature = signature;
       button.disabled = true;
       hideTokenError();
       status.classList.remove("bad");
@@ -316,11 +361,17 @@
       chrome.runtime.sendMessage({ type: "capture", profile }, (response) => {
         button.disabled = false;
         if (chrome.runtime.lastError) {
+          lastSentSignature = "";
           status.classList.add("bad");
           status.textContent = chrome.runtime.lastError.message || "The extension could not reach the desk.";
+          if (isAuto) showToast(`${name} profile not saved: ${status.textContent}`, true);
           return;
         }
         if (!response?.ok) {
+          lastSentSignature = "";
+          if (isAuto) {
+            showToast(`${name} profile not saved: ${response?.message || "The desk rejected this save."}`, true);
+          }
           const isTokenError = response?.error === "invalid_token" || response?.error === "missing_token";
           if (isTokenError) {
             showTokenError(response.error === "missing_token"
@@ -334,7 +385,6 @@
           }
           return;
         }
-        sessionStorage.setItem(sessionKey, "1");
         const alert = response.alert || response.ledger?.alert ? " Credit alert: balance is at threshold." : "";
         if (response.outcome === "duplicate") {
           const reasons = {
@@ -345,35 +395,61 @@
             fuzzy_name: "a very similar name",
           };
           const prefix = isAuto ? "⚡ Auto-check: " : "";
+          if (isAuto) showToast(`${name} profile already saved${alert ? `.${alert}` : ""}`);
           status.textContent = `${prefix}Already in company database (${reasons[response.reason] || "a match"}). Your credit was kept.${alert}`;
           return;
         }
+        if (isAuto) showToast(`${name} profile saved${alert ? `.${alert}` : ""}`);
         const prefix = isAuto ? "⚡ Auto-saved: " : "Saved: ";
         status.textContent = `${prefix}${response.candidate?.fullName ?? "the profile"}. One credit spent. (${response.ledger?.balance ?? ""} left).${alert}`;
       });
     }
 
-    let autoSaveTimer = null;
     button.addEventListener("click", () => {
       clearTimeout(autoSaveTimer);
       executeSave(false);
     });
 
-    // Check if Auto-Save is enabled
+    // LinkedIn fills the page in gradually, so wait for real details before auto-saving.
+    function saveWhenReady(attempt = 0) {
+      if (currentHost !== host) return;
+      const fresh = runExtractor();
+      const sameProfile = fresh?.externalId === extracted.externalId;
+      const detailsReady =
+        sameProfile &&
+        (fresh.board !== "linkedin" ||
+          fresh.experience?.length > 0 ||
+          (fresh.title !== "Candidate" && Boolean(fresh.location)));
+      const emailReady = Boolean(fresh?.email?.includes("@"));
+      const phoneReady = (fresh?.phone || "").replace(/\D/g, "").length >= 7;
+      const ready = detailsReady && emailReady && phoneReady;
+      if (ready) {
+        executeSave(true);
+      } else if (attempt < 20) {
+        autoSaveTimer = setTimeout(() => saveWhenReady(attempt + 1), 1500);
+      } else {
+        host.style.display = "";
+        status.classList.add("bad");
+        status.textContent = emailReady || phoneReady
+          ? "Not auto-saved: both an email and a phone number are required."
+          : "Not auto-saved: email and phone were not on the profile.";
+        showToast(`${extracted.fullName} profile not saved: email and phone are required`, true);
+      }
+    }
+
+    // Auto-save on: no panel, only a toast. Auto-save off: show the panel.
     chrome.storage.local.get({ autoSave: false }, (stored) => {
-      if (!stored.autoSave) return;
+      if (currentHost !== host) return;
+      if (!stored.autoSave) {
+        host.style.display = "";
+        return;
+      }
       if (maybeStale) {
-        status.textContent = "Check that these details match this profile, then save.";
-      } else if (sessionStorage.getItem(sessionKey)) {
-        status.textContent = "⚡ Already auto-saved in this tab session.";
+        showToast(`${extracted.fullName} profile not auto-saved. Reload the page to retry.`, true);
       } else {
         const settleMs = extracted.board === "sample-board" || extracted.board === "harbor" ? 0 : 1500;
         if (settleMs > 0) {
-          status.classList.add("auto");
-          status.textContent = "⚡ Reading full profile details…";
-          autoSaveTimer = setTimeout(() => {
-            if (currentHost === host) executeSave(true);
-          }, settleMs);
+          autoSaveTimer = setTimeout(saveWhenReady, settleMs);
         } else {
           executeSave(true);
         }
@@ -387,12 +463,20 @@
   // Handle SPA / pushState navigation (e.g. LinkedIn, Indeed, or Naukri candidate browsing without full reload)
   let lastUrl = location.href;
   const observer = new MutationObserver(() => {
-    if (location.href !== lastUrl) {
-      lastUrl = location.href;
-      clearTimeout(navTimer);
-      removePanel();
-      navTimer = setTimeout(initKeelAssist, 800);
-    }
+    if (location.href === lastUrl) return;
+    let samePath = false;
+    try {
+      samePath = new URL(lastUrl).pathname === new URL(location.href).pathname;
+    } catch {}
+    lastUrl = location.href;
+    // Recruiter rewrites the query string while the open profile finishes loading.
+    // That is the same profile, so keep the capture already in progress.
+    if (samePath) return;
+    clearTimeout(navTimer);
+    clearTimeout(autoSaveTimer);
+    removePanel();
+    lastProfileName = "";
+    navTimer = setTimeout(initKeelAssist, 800);
   });
   observer.observe(document, { subtree: true, childList: true });
 })();

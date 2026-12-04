@@ -17,6 +17,82 @@ export function isLinkedInSource(source: string, profileUrl: string) {
   }
 }
 
+export function stripLeadingHeading(textValue: string, headingRegex: RegExp) {
+  if (!textValue) return "";
+  const lines = textValue.split("\n");
+  while (lines.length && headingRegex.test(lines[0].trim())) lines.shift();
+  return lines.join("\n").trim();
+}
+
+const SUMMARY_HEADING = /^(?:summary|about)$/i;
+
+export function reflowHighlightText(textValue: string) {
+  const lines = textValue.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 3) return textValue.trim();
+  const shortLines = lines.filter((line) => line.length <= 40).length;
+  if (shortLines / lines.length < 0.6) return textValue.trim();
+  const paragraphs: string[] = [];
+  let sentence = "";
+  const push = () => {
+    const joined = sentence.replace(/\s+/g, " ").trim();
+    if (joined) paragraphs.push(joined);
+    sentence = "";
+  };
+  for (const line of lines) {
+    if (sentence && line.length > 80) push();
+    sentence = sentence ? `${sentence} ${line}` : line;
+    if (line.length > 40 && /[.!?]["']?$/.test(line)) push();
+  }
+  push();
+  return paragraphs.join("\n\n");
+}
+
+export function cleanProfileSummary(textValue: string) {
+  return reflowHighlightText(stripLeadingHeading(cleanLinkedInText(textValue), SUMMARY_HEADING));
+}
+
+const JOB_DURATION_LINE = /^\d+\s+(?:yrs?|mos?)(?:\s+\d+\s+mos?)?$/i;
+const JOB_TYPE_LINE = /^(?:full-time|part-time|contract|internship|freelance|self-employed|temporary|indirect contract)$/i;
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function restoreHighlightTitle(
+  job: { title: string; company: string; startDate: string; endDate: string; description: string },
+  rawText: string,
+) {
+  const current = job.title.trim();
+  if (!current || !job.startDate || !rawText.trim()) return current;
+  const lines = rawText.split("\n").map((line) => line.trim()).filter(Boolean);
+  const dateRe = new RegExp(
+    `^${escapeRegExp(job.startDate)}\\s*[–—-]\\s*${escapeRegExp(job.endDate || "Present")}\\b`,
+    "i",
+  );
+  const probe = job.description.split("\n").map((line) => line.trim()).find((line) => line.length > 12) || current;
+  let dateAt = -1;
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!dateRe.test(lines[index])) continue;
+    const window = lines.slice(index, index + 10).join("\n");
+    if (window.includes(probe.slice(0, 24))) {
+      dateAt = index;
+      break;
+    }
+  }
+  if (dateAt < 0) return current;
+  const parts: string[] = [];
+  for (let index = dateAt - 1; index >= 0 && parts.length < 8; index -= 1) {
+    const line = lines[index];
+    if (JOB_DURATION_LINE.test(line) || JOB_TYPE_LINE.test(line)) continue;
+    if (job.company && line === job.company.trim()) break;
+    if (/[.!?]$/.test(line) || line.split(/\s+/).length > 6) break;
+    parts.unshift(line);
+  }
+  const restored = parts.join(" ").replace(/\s+/g, " ").trim();
+  if (!restored || restored.length <= current.length || !restored.endsWith(current)) return current;
+  return restored;
+}
+
 export function cleanLinkedInText(textValue: string) {
   if (!textValue) return "";
   let text = String(textValue)
@@ -946,14 +1022,15 @@ function isEducationSchoolLine(line: string) {
   if (EDUCATION_DEGREE_LINE.test(trimmed) && !/\bUniversity\b/i.test(trimmed)) return false;
   if (/^(?:University|College|School|Institute|Academy)\b/i.test(trimmed)) return true;
   if (/\bUniversity\b|\bCollege\b/i.test(trimmed) && trimmed.includes(",")) return true;
+  if (
+    trimmed.length <= 120 &&
+    /\b(?:University|College|Institute|Academy)\b/i.test(trimmed) &&
+    !EDUCATION_DEGREE_LINE.test(trimmed)
+  ) {
+    return true;
+  }
   if (/^(?:Caltech|MIT|CMU)\b/i.test(trimmed)) return true;
-  return (
-    /^[A-Z][A-Za-z0-9&.'-]+$/.test(trimmed) &&
-    trimmed.length <= 24 &&
-    !EDUCATION_DEGREE_LINE.test(trimmed) &&
-    !isEducationDateLine(trimmed) &&
-    !/^Activities and societies/i.test(trimmed)
-  );
+  return false;
 }
 
 function isEducationDateLine(line: string) {
@@ -1046,6 +1123,7 @@ export function parseEducationEntry(block: string): ProfileEducationEntry {
       field = line;
       continue;
     }
+    if (/^Grade$/i.test(line)) continue;
     body.push(line);
   }
 
@@ -1060,10 +1138,47 @@ export function parseEducationEntry(block: string): ProfileEducationEntry {
   };
 }
 
+function expandCapturedEducation(text: string) {
+  if (!text.includes("|") && !text.includes(";")) return text;
+  return text
+    .split(/\s*;\s*/)
+    .map((entry) =>
+      entry
+        .split(/\s*\|\s*/)
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join("\n"),
+    )
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** Split cleaned education text into one LinkedIn-style school entry per institution. */
 export function parseEducationBlocks(text: string): ProfileEducationEntry[] {
   if (!text.trim()) return [];
-  return groupEducationBlocks(text)
+  return groupEducationBlocks(expandCapturedEducation(text))
     .map(parseEducationEntry)
     .filter((entry) => entry.school);
+}
+
+const EXPERIENCE_SECTION_END =
+  /^(?:skills\s*:.*|education|certifications|languages|accomplishments)$/i;
+
+/** Restore a job description that was stored at the old 4,000-character cut. */
+export function completeTruncatedExperience(description: string, rawText: string) {
+  const trimmed = description.trim();
+  if (trimmed.length < 4000 || !rawText.trim()) return trimmed;
+  const anchor = trimmed.slice(0, 120);
+  const start = rawText.indexOf(anchor);
+  if (start < 0) return trimmed;
+  const kept: string[] = [];
+  for (const line of rawText.slice(start).split("\n")) {
+    const value = line.trim();
+    if (kept.some((item) => item.trim()) && EXPERIENCE_SECTION_END.test(value)) break;
+    kept.push(line);
+    if (kept.join("\n").length >= 12000) break;
+  }
+  const longer = kept.join("\n").trim();
+  if (longer.length <= trimmed.length || !longer.startsWith(anchor)) return trimmed;
+  return longer;
 }

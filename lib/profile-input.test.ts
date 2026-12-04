@@ -5,7 +5,7 @@ import { candidatesToCsv } from "./csv.ts";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("./") && !specifier.endsWith(".ts")) {
+    if (specifier.startsWith("./") && !/\.(?:ts|js|json)$/.test(specifier)) {
       return nextResolve(`${specifier}.ts`, context);
     }
     return nextResolve(specifier, context);
@@ -26,7 +26,7 @@ test("parseProfile preserves full profile details with expected caps", () => {
     externalId: "jane-doe",
     location: "Austin, TX",
     skills: longSkills,
-    summary: "Experienced distributed systems architect.",
+    summary: "Summary\n\nExperienced distributed systems architect.",
     experience: [
       {
         title: "Principal Engineer",
@@ -62,6 +62,49 @@ test("parseProfile preserves full profile details with expected caps", () => {
   assert.equal(result.skills?.length, longSkills.length);
 });
 
+test("parseProfile keeps every email and phone from the page text", () => {
+  const result = parseProfile({
+    fullName: "Rajani KonakanchI",
+    email: "rajanioracle426@gmail.com",
+    phone: "+13162474519",
+    title: "Senior PostgreSQL Database Developer",
+    source: "LinkedIn Recruiter",
+    profileUrl: "https://www.linkedin.com/talent/hire/1/discover/recruiterSearch/profile/abc",
+    rawText: [
+      "Rajani KonakanchI",
+      "rajanioracle426@gmail.com",
+      "rajanisql426@gmail.com",
+      "+13162474519",
+      "(Cell)",
+      "+17373219268",
+      "(Cell)",
+    ].join("\n"),
+  });
+  assert.equal(typeof result, "object");
+  if (typeof result === "string") return;
+  assert.equal(result.email, "rajanioracle426@gmail.com, rajanisql426@gmail.com");
+  assert.equal(result.phone, "+13162474519, +17373219268");
+});
+
+test("parseProfile requires both email and phone", () => {
+  const missingEmail = parseProfile({
+    fullName: "Jane Doe",
+    phone: "+1 512 555 0100",
+    title: "Staff Engineer",
+    source: "LinkedIn",
+    profileUrl: "https://www.linkedin.com/in/jane-doe",
+  });
+  const missingPhone = parseProfile({
+    fullName: "Jane Doe",
+    email: "jane@example.com",
+    title: "Staff Engineer",
+    source: "LinkedIn",
+    profileUrl: "https://www.linkedin.com/in/jane-doe",
+  });
+  assert.equal(missingEmail, "Email is required.");
+  assert.equal(missingPhone, "Phone is required.");
+});
+
 test("parseProfile strips LinkedIn accessibility junk and duplicate education blocks", () => {
   const messyEducation = [
     "School name",
@@ -75,6 +118,8 @@ test("parseProfile strips LinkedIn accessibility junk and duplicate education bl
 
   const result = parseProfile({
     fullName: "Jane Doe",
+    email: "jane@example.com",
+    phone: "+1 512 555 0100",
     title: "Staff",
     source: "LinkedIn",
     profileUrl: "https://www.linkedin.com/in/jane-doe",
@@ -98,12 +143,14 @@ test("parseProfile sanitizes experience jobs and does not fold them into skills"
     employmentType: "Full-time",
     startDate: "Jan 2020",
     endDate: "Present",
-    description: "D".repeat(4500),
+    description: "D".repeat(13000),
     headerAt: index,
     extra: "drop me",
   }));
   const result = parseProfile({
     fullName: "Jane Doe",
+    email: "jane@example.com",
+    phone: "+1 512 555 0100",
     title: "Staff Engineer",
     source: "LinkedIn",
     profileUrl: "https://www.linkedin.com/in/jane-doe",
@@ -120,7 +167,7 @@ test("parseProfile sanitizes experience jobs and does not fold them into skills"
   if (typeof result === "string") return;
   assert.equal(result.experience?.length, 30);
   assert.equal(result.experience?.[0].title.length, 200);
-  assert.equal(result.experience?.[0].description.length, 4000);
+  assert.equal(result.experience?.[0].description.length, 12000);
   assert.equal("headerAt" in (result.experience?.[0] ?? {}), false);
   assert.equal("extra" in (result.experience?.[0] ?? {}), false);
   assert.equal(result.experience?.[29].company, "Acme");
@@ -128,6 +175,8 @@ test("parseProfile sanitizes experience jobs and does not fold them into skills"
 
   const partial = parseProfile({
     fullName: "Jane Doe",
+    email: "jane@example.com",
+    phone: "+1 512 555 0100",
     title: "Staff Engineer",
     source: "Indeed",
     profileUrl: "https://www.indeed.com/resume/jane",
@@ -150,6 +199,8 @@ test("parseProfile sanitizes experience jobs and does not fold them into skills"
 test("parseProfile recovers LinkedIn jobs from page text when experience is empty", () => {
   const result = parseProfile({
     fullName: "Jake Wik",
+    email: "jake@example.com",
+    phone: "+1 512 555 0199",
     title: "Technical Lead",
     source: "LinkedIn Recruiter",
     profileUrl: "https://www.linkedin.com/talent/hire/1/discover/recruiterSearch/profile/abc",

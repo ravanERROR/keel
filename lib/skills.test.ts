@@ -4,16 +4,20 @@ import test from "node:test";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("./") && !specifier.endsWith(".ts")) {
+    if (specifier.startsWith("./") && !/\.(?:ts|js|json)$/.test(specifier)) {
       return nextResolve(`${specifier}.ts`, context);
     }
     return nextResolve(specifier, context);
   },
 });
 
-const { aggregateProfileSkills, extractSkillsFromProfileText, parseSkillsList } = await import(
-  "./skills.ts"
-);
+const {
+  absorbSkillsFromTitles,
+  aggregateProfileSkills,
+  extractSkillsFromProfileText,
+  filterSkillSegmentsFromTitle,
+  parseSkillsList,
+} = await import("./skills.ts");
 
 const LOCKHEED_SKILLS_BLOCK = [
   "Maintained requirements in Cameo.",
@@ -102,6 +106,59 @@ test("aggregateProfileSkills still scans rawText when structured sections have n
     { skipRawTextIfStructuredSkillsFound: true },
   );
   assert.ok(parseSkillsList(merged).includes("Release Engineering"));
+});
+
+test("aggregateProfileSkills ignores education lines after the skills row", () => {
+  const merged = aggregateProfileSkills({
+    skills: "SQL PL, Oracle Database Administration, oracle apex, XML, HTML, SQL, New England College, Master's Degree, COMPUTER AND INFORMATION SCIENCES AND SUPPORT SERVICES",
+    rawText: [
+      "Skills:",
+      "SQL PL",
+      "Oracle Database Administration",
+      "oracle apex",
+      "XML",
+      "HTML",
+      "SQL",
+      "New England College",
+      "Master's Degree",
+      "COMPUTER AND INFORMATION SCIENCES AND SUPPORT SERVICES",
+      "2021 – 2022",
+    ].join("\n"),
+  });
+  const items = parseSkillsList(merged);
+  assert.deepEqual(items, [
+    "SQL PL",
+    "Oracle Database Administration",
+    "oracle apex",
+    "XML",
+    "HTML",
+    "SQL",
+  ]);
+});
+
+test("absorbSkillsFromTitles adds title skills missing from the skills set", () => {
+  const title = "Oracle PL/SQL & APEX Developer | Python | JavaScript | HTML | CSS | SQL";
+  const merged = absorbSkillsFromTitles("XML, HTML, oracle apex", [title]);
+  const items = parseSkillsList(merged).map((skill) => skill.toLowerCase());
+  assert.ok(items.includes("html"));
+  assert.equal(items.filter((skill) => skill === "html").length, 1);
+  assert.ok(items.includes("python"));
+  assert.ok(items.includes("javascript"));
+  assert.ok(items.includes("css"));
+  assert.ok(items.includes("sql"));
+  assert.ok(items.includes("pl/sql"));
+  assert.ok(items.includes("oracle"));
+  assert.ok(items.includes("apex"));
+  assert.equal(items.filter((skill) => skill === "oracle apex").length, 1);
+  assert.equal(filterSkillSegmentsFromTitle(title), "Oracle PL/SQL & APEX Developer");
+});
+
+test("title words are skills only when they are in the skill set", () => {
+  const merged = absorbSkillsFromTitles("", [
+    "Senior JavaScript Developer | Spring Boot | NotASkill",
+  ]);
+  const items = parseSkillsList(merged).map((skill) => skill.toLowerCase());
+  assert.deepEqual(items, ["javascript", "spring"]);
 });
 
 test("extractSkillsFromProfileText returns early without Skills headers", () => {
