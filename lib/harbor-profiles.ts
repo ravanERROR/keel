@@ -13,8 +13,8 @@ export const HARBOR_PROFILES = [
   },
 ];
 
-export function harborUrl(slug: string) {
-  return `http://127.0.0.1:4187/listings/${slug}`;
+export function harborUrl(slug: string, origin = "http://127.0.0.1:4187") {
+  return `${origin.replace(/\/$/, "")}/listings/${slug}`;
 }
 
 export function findHarborProfile(slug: string) {

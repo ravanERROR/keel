@@ -1,9 +1,37 @@
 import "server-only";
 
-import { Db, MongoClient } from "mongodb";
+import { MongoClient } from "mongodb";
 import { randomBytes, randomUUID } from "node:crypto";
+import { createDocumentDb } from "./document-db";
 import { hashPassword } from "./passwords";
 import { profileUrl, SAMPLE_PROFILES } from "./sample-profiles";
+
+type KeelCursor<T> = {
+  sort(spec: Record<string, number>): KeelCursor<T>;
+  limit(count: number): KeelCursor<T>;
+  next(): Promise<T | null>;
+  toArray(): Promise<T[]>;
+};
+
+type KeelCollection<T> = {
+  findOne(filter?: Record<string, unknown>): Promise<T | null>;
+  find(filter?: Record<string, unknown>): KeelCursor<T>;
+  insertOne(doc: Record<string, unknown>): Promise<unknown>;
+  updateOne(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options?: { upsert?: boolean },
+  ): Promise<unknown>;
+  updateMany(filter: Record<string, unknown>, update: Record<string, unknown>): Promise<unknown>;
+  deleteOne(filter: Record<string, unknown>): Promise<unknown>;
+  createIndex(spec: Record<string, number>, options?: Record<string, unknown>): Promise<unknown>;
+};
+
+type KeelDb = {
+  // Documents are untyped records shared with the Mongo driver.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  collection<T = Record<string, any>>(name: string): KeelCollection<T>;
+};
 
 export const NORTHWIND_ID = "northwind";
 const ADMIN_EMAIL = "rina@northwind.example";
@@ -12,24 +40,26 @@ const LOCAL_INBOX = "http://127.0.0.1:4187/api/webhook-inbox";
 
 const globalMongo = globalThis as unknown as {
   keelMongoClient?: MongoClient;
-  keelMongoDb?: Db;
+  keelMongoDb?: KeelDb;
   keelMongoSeed?: Promise<void>;
 };
 
-export async function getMongoDb() {
+export async function getMongoDb(): Promise<KeelDb> {
+  const uri = process.env.MONGODB_URI?.trim();
+  if (!uri) return getDocumentDb();
+
   try {
     if (!globalMongo.keelMongoDb) {
-      const uri = process.env.MONGODB_URI;
-      if (!uri) throw new Error("MONGODB_URI is not configured.");
-
       globalMongo.keelMongoClient ??= new MongoClient(uri);
       await globalMongo.keelMongoClient.connect();
-      globalMongo.keelMongoDb = globalMongo.keelMongoClient.db("keel");
+      globalMongo.keelMongoDb = globalMongo.keelMongoClient.db("keel") as unknown as KeelDb;
     }
 
-    globalMongo.keelMongoSeed ??= seedDatabase(globalMongo.keelMongoDb);
+    const db = globalMongo.keelMongoDb;
+    if (!db) throw new Error("Database is not connected.");
+    globalMongo.keelMongoSeed ??= seedDatabase(db);
     await globalMongo.keelMongoSeed;
-    return globalMongo.keelMongoDb;
+    return db;
   } catch (error) {
     globalMongo.keelMongoClient = undefined;
     globalMongo.keelMongoDb = undefined;
@@ -38,7 +68,24 @@ export async function getMongoDb() {
   }
 }
 
-async function seedDatabase(db: Db) {
+async function getDocumentDb(): Promise<KeelDb> {
+  try {
+    if (!globalMongo.keelMongoDb) {
+      globalMongo.keelMongoDb = createDocumentDb() as unknown as KeelDb;
+    }
+    const db = globalMongo.keelMongoDb;
+    if (!db) throw new Error("Database is not connected.");
+    globalMongo.keelMongoSeed ??= seedDatabase(db);
+    await globalMongo.keelMongoSeed;
+    return db;
+  } catch (error) {
+    globalMongo.keelMongoDb = undefined;
+    globalMongo.keelMongoSeed = undefined;
+    throw error;
+  }
+}
+
+async function seedDatabase(db: KeelDb) {
   const companies = db.collection("companies");
   const users = db.collection("users");
   const ledgers = db.collection("recruiterLedgers");

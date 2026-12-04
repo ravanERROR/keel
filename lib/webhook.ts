@@ -1,7 +1,8 @@
 import "server-only";
 
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { getMongoDb } from "./db";
+import { getCompany } from "./capture";
+import { getMongoDb, NORTHWIND_ID } from "./db";
 
 export function signBody(secret: string, body: string) {
   return `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
@@ -37,6 +38,44 @@ export function webhookUrlError(url: string) {
   return null;
 }
 
+function isLoopbackInbox(url: string) {
+  try {
+    const parsed = new URL(url);
+    const loopback =
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "::1";
+    return loopback && parsed.pathname === "/api/webhook-inbox";
+  } catch {
+    return false;
+  }
+}
+
+export async function recordInboundDelivery(body: string, header: string) {
+  const company = await getCompany(NORTHWIND_ID);
+  const ok = signatureMatches(company.webhookSecret, body, header);
+  let count = 0;
+  try {
+    const parsed = JSON.parse(body) as { candidates?: unknown };
+    count = Array.isArray(parsed.candidates) ? parsed.candidates.length : 0;
+  } catch {
+    count = 0;
+  }
+
+  const db = await getMongoDb();
+  await db.collection("webhookDeliveries").insertOne({
+    id: randomUUID(),
+    companyId: company.id,
+    statusCode: ok ? 200 : 401,
+    signatureOk: ok,
+    candidateCount: count,
+    detail: ok ? "Signature matched." : "Signature did not match.",
+    createdAt: Date.now(),
+  });
+
+  return { ok, count };
+}
+
 export async function deliverCandidates(
   companyId: string,
   payload: unknown,
@@ -49,6 +88,15 @@ export async function deliverCandidates(
 
   const body = JSON.stringify(payload);
   const signature = signBody(company.webhookSecret, body);
+  if (isLoopbackInbox(company.webhookUrl)) {
+    const inbound = await recordInboundDelivery(body, signature);
+    return {
+      ok: inbound.ok,
+      message: inbound.ok
+        ? "Delivered. The local inbox checked the signature."
+        : "Delivery returned 401.",
+    };
+  }
   let statusCode = 0;
   let detail = "";
   try {

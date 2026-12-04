@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { saveFromDeskAction } from "@/lib/actions";
 import { reasonLabel } from "@/lib/format";
 import { findHarborProfile, harborUrl } from "@/lib/harbor-profiles";
+import { requestOrigin } from "@/lib/origin";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -24,7 +25,7 @@ export default async function HarborProfilePage({
   const query = await searchParams;
   const profile = findHarborProfile(slug);
   if (!profile) notFound();
-  const url = harborUrl(profile.slug);
+  const url = harborUrl(profile.slug, await requestOrigin());
   const notice = query.result ? messages[query.result] : null;
 
   return (

@@ -391,7 +391,8 @@ function groupLinkedInProfileEntries(text: string) {
       continue;
     }
 
-    if (phase === "title") {
+    // Phase is set in the previous loop turn. The narrowing above does not see that.
+    if ((phase as "seek" | "title" | "fields" | "skills") === "title") {
       if (
         isProfileMetaLine(line) ||
         isDurationOnlyLine(line) ||

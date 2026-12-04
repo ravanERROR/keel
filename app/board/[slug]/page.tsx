@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { saveFromDeskAction } from "@/lib/actions";
 import { reasonLabel } from "@/lib/format";
+import { requestOrigin } from "@/lib/origin";
 import { findSampleProfile, profileUrl } from "@/lib/sample-profiles";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ export default async function ProfilePage({
   const query = await searchParams;
   const profile = findSampleProfile(slug);
   if (!profile) notFound();
-  const url = profileUrl(profile.slug);
+  const url = profileUrl(profile.slug, await requestOrigin());
   const notice = query.result ? messages[query.result] : null;
 
   return (

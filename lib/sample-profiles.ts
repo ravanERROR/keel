@@ -40,8 +40,8 @@ export const SAMPLE_PROFILES: SampleProfile[] = [
   },
 ];
 
-export function profileUrl(slug: string) {
-  return `http://127.0.0.1:4187/board/${slug}`;
+export function profileUrl(slug: string, origin = "http://127.0.0.1:4187") {
+  return `${origin.replace(/\/$/, "")}/board/${slug}`;
 }
 
 export function findSampleProfile(slug: string) {
