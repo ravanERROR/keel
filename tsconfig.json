@@ -23,5 +23,15 @@
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", "lib/dedup.test.ts", "lib/eva.test.ts", "lib/profile-input.test.ts"]
+  "exclude": [
+    "node_modules",
+    "lib/candidate-resume.test.ts",
+    "lib/dedup.test.ts",
+    "lib/eva.test.ts",
+    "lib/linkedin-experience.test.ts",
+    "lib/linkedin-text.test.ts",
+    "lib/parse-experience.test.ts",
+    "lib/profile-input.test.ts",
+    "lib/skills.test.ts"
+  ]
 }
