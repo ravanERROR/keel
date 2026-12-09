@@ -8,6 +8,9 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
+  if (!user.companyId) {
+    return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
+  }
   const csv = candidatesToCsv(await listCandidates(user.companyId));
   return new NextResponse(csv, {
     headers: {

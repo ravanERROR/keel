@@ -467,7 +467,8 @@ function groupLinkedInProfileEntries(text: string) {
       continue;
     }
 
-    if (phase === "title") {
+    const step = phase as "seek" | "title" | "fields" | "skills";
+    if (step === "title") {
       if (
         isProfileMetaLine(line) ||
         isDurationOnlyLine(line) ||

@@ -4,9 +4,8 @@ const { MongoClient } = require("mongodb");
 
 const ROOT = path.join(__dirname, "..");
 const DB_NAME = "keel";
-const PRESERVE = new Set(["users", "companies", "sessions", "recruiterLedgers"]);
+const PRESERVE = new Set(["users", "companies", "sessions", "blockedIdentities"]);
 const CANDIDATE_COLLECTIONS = ["candidates", "captures", "webhookDeliveries"];
-const STARTING_BALANCE = { admin: 40, recruiter: 3 };
 
 function readMongoUri() {
   const file = path.join(ROOT, ".env.local");
@@ -64,21 +63,6 @@ async function main() {
       if (after !== 0) {
         throw new Error(`${name} still has ${after} document(s).`);
       }
-    }
-
-    const ledgers = db.collection("recruiterLedgers");
-    const users = db.collection("users");
-    const rows = await ledgers.find({}).toArray();
-    for (const row of rows) {
-      const user = await users.findOne({ id: row.userId });
-      const role = user?.role === "admin" ? "admin" : "recruiter";
-      const balance = STARTING_BALANCE[role];
-      await ledgers.updateOne(
-        { _id: row._id },
-        { $set: { balance, used: 0, saved: 0 } },
-      );
-      const who = user?.email || row.userId;
-      console.log(`credits ${who}: balance ${row.balance} -> ${balance}, used 0, saved 0`);
     }
   } finally {
     await client.close();

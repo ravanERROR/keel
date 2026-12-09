@@ -13,7 +13,10 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const user = await getCurrentUser();
-  if (user) redirect("/desk");
+  if (user) {
+    if (user.role === "super_admin") redirect("/admin");
+    redirect("/desk");
+  }
   const { error } = await searchParams;
 
   return (
@@ -24,16 +27,21 @@ export default async function LoginPage({
             <Ship className="size-4" />
             Keel
           </div>
-          <CardTitle className="text-xl">Northwind Staffing desk</CardTitle>
+          <CardTitle className="text-xl">Sign in</CardTitle>
           <CardDescription>
-            Sign in to capture profiles from the sample board and stop a duplicate from spending a credit.
+            Super admins manage companies and recruiters. Recruiters use the shared company desk.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form action={loginAction} className="flex flex-col gap-4">
             {error === "credentials" ? (
               <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                That email or password does not match the Northwind desk.
+                That email or password does not match.
+              </p>
+            ) : null}
+            {error === "blocked" ? (
+              <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                This account or company is blocked. Contact the platform administrator.
               </p>
             ) : null}
             <div className="flex flex-col gap-1.5">
@@ -43,7 +51,7 @@ export default async function LoginPage({
                 name="email"
                 type="email"
                 autoComplete="username"
-                defaultValue="rina@northwind.example"
+                defaultValue="dev@northwind.example"
                 required
               />
             </div>
@@ -62,8 +70,8 @@ export default async function LoginPage({
               Sign in
             </Button>
             <p className="text-xs text-muted-foreground">
-              Admin: rina@northwind.example / keel-demo. Recruiter: dev@northwind.example / keel-demo.
-              Both share the Northwind candidate list. Credits are separate.
+              Super admin: rina@northwind.example / keel-demo. Recruiter: dev@northwind.example /
+              keel-demo.
             </p>
           </form>
         </CardContent>

@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { findDuplicate, joinEmails, joinPhones, type DuplicateReason, type Identity } from "./dedup";
 import { getMongoDb } from "./db";
+import { isCompanyBlocked, isUserActive, type UserDoc } from "./auth";
 
 export type ExperienceJob = {
   title: string;
@@ -46,15 +47,8 @@ export type CandidateRecord = {
   languages?: string;
   rawText?: string;
   companyId: string;
+  blocked?: boolean;
   createdAt: number;
-};
-
-export type LedgerRecord = {
-  balance: number;
-  used: number;
-  saved: number;
-  threshold: number;
-  alert: boolean;
 };
 
 export type CaptureResult =
@@ -62,11 +56,10 @@ export type CaptureResult =
       outcome: "saved" | "duplicate";
       reason?: DuplicateReason;
       candidate: CandidateRecord;
-      ledger: LedgerRecord;
     }
   | {
-      outcome: "no_credits";
-      ledger: LedgerRecord;
+      outcome: "blocked";
+      reason?: "user" | "company" | "candidate";
     };
 
 function mergeNotes(existing: string, incoming: string | undefined) {
@@ -75,43 +68,86 @@ function mergeNotes(existing: string, incoming: string | undefined) {
   return existing ? `${existing}\n${next}` : next;
 }
 
-async function readLedger(userId: string): Promise<LedgerRecord> {
-  const db = await getMongoDb();
-  const row = await db.collection("recruiterLedgers").findOne({ userId });
-  if (!row) throw new Error("Recruiter credit ledger is missing.");
-  return {
-    balance: row.balance,
-    used: row.used,
-    saved: row.saved,
-    threshold: row.alertThreshold,
-    alert: row.balance <= row.alertThreshold,
-  };
+function normalizeEmail(email: string) {
+  return email.trim().toLowerCase();
 }
 
-export async function listCandidates(companyId: string): Promise<CandidateRecord[]> {
+function normalizePhone(phone: string) {
+  return phone.replace(/\D/g, "");
+}
+
+async function matchesBlockedIdentity(companyId: string, input: CaptureInput): Promise<boolean> {
   const db = await getMongoDb();
+  const blocked = db.collection("blockedIdentities");
+  const email = normalizeEmail(input.email);
+  if (email) {
+    const hit = await blocked.findOne({ companyId, email });
+    if (hit) return true;
+  }
+  const phone = normalizePhone(input.phone);
+  if (phone.length >= 7) {
+    const hit = await blocked.findOne({ companyId, phone });
+    if (hit) return true;
+  }
+  return false;
+}
+
+export async function listCandidates(
+  companyId: string,
+  opts?: { includeBlocked?: boolean },
+): Promise<CandidateRecord[]> {
+  const db = await getMongoDb();
+  const filter: Record<string, unknown> = { companyId };
+  if (!opts?.includeBlocked) filter.blocked = { $ne: true };
   return db.collection<CandidateRecord>("candidates")
-    .find({ companyId })
+    .find(filter)
     .sort({ createdAt: -1 })
     .toArray();
 }
 
-export async function getRecruiterLedger(userId: string) {
-  return readLedger(userId);
+export type RecruiterStats = { saved: number; duplicate: number; blocked: number };
+
+export async function recruiterCaptureStats(companyId: string, userIds: string[]) {
+  const db = await getMongoDb();
+  const people = await listCandidates(companyId);
+  const candidateIds = new Set(people.map((person) => person.id));
+  const captures = await db.collection("captures")
+    .find({ userId: { $in: userIds }, candidateId: { $in: [...candidateIds] } })
+    .toArray();
+
+  const stats = new Map<string, RecruiterStats>();
+  for (const id of userIds) {
+    stats.set(id, { saved: 0, duplicate: 0, blocked: 0 });
+  }
+  for (const capture of captures) {
+    const userId = String(capture.userId);
+    const row = stats.get(userId);
+    if (!row) continue;
+    const outcome = String(capture.outcome);
+    if (outcome === "saved") row.saved += 1;
+    else if (outcome === "duplicate") row.duplicate += 1;
+    else if (outcome === "blocked") row.blocked += 1;
+  }
+  return stats;
 }
 
 export async function listTeam(companyId: string) {
   const db = await getMongoDb();
-  const users = await db.collection("users").find({ companyId }).toArray();
-  const team = await Promise.all(users.map(async (user) => ({
-    id: String(user.id),
-    email: String(user.email),
-    name: String(user.name),
-    role: String(user.role),
-    companyId: String(user.companyId),
-    apiToken: String(user.apiToken ?? ""),
-    ledger: await readLedger(String(user.id)),
-  })));
+  const users = await db.collection("users").find({ companyId, role: "recruiter" }).toArray();
+  const ids = users.map((user) => String(user.id));
+  const stats = await recruiterCaptureStats(companyId, ids);
+  const team = users.map((user) => {
+    const id = String(user.id);
+    return {
+      id,
+      email: String(user.email),
+      name: String(user.name),
+      role: String(user.role),
+      companyId: String(user.companyId),
+      blocked: Boolean(user.blocked),
+      stats: stats.get(id) ?? { saved: 0, duplicate: 0, blocked: 0 },
+    };
+  });
   return team.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -119,7 +155,13 @@ export async function getCompany(companyId: string) {
   const db = await getMongoDb();
   const company = await db.collection("companies").findOne({ id: companyId });
   if (!company) throw new Error("Company is missing.");
-  return company as unknown as { id: string; name: string; webhookUrl: string; webhookSecret: string };
+  return company as unknown as {
+    id: string;
+    name: string;
+    webhookUrl: string;
+    webhookSecret: string;
+    blocked?: boolean;
+  };
 }
 
 export async function latestDelivery(companyId: string) {
@@ -133,7 +175,11 @@ export async function latestDelivery(companyId: string) {
 
 export async function findUserByToken(token: string) {
   const db = await getMongoDb();
-  return db.collection("users").findOne({ apiToken: token });
+  const row = await db.collection("users").findOne({ apiToken: token });
+  if (!row) return null;
+  const user = row as unknown as UserDoc;
+  if (!(await isUserActive(user))) return null;
+  return user;
 }
 
 export async function captureProfile(userId: string, input: CaptureInput): Promise<CaptureResult> {
@@ -141,15 +187,36 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
   const users = db.collection("users");
   const candidates = db.collection<CandidateRecord>("candidates");
   const captures = db.collection("captures");
-  const ledgers = db.collection("recruiterLedgers");
 
-  const recruiter = await users.findOne({ id: userId });
-  if (!recruiter) throw new Error("Recruiter is missing.");
-  const existing = await listCandidates(recruiter.companyId);
+  const recruiterRow = await users.findOne({ id: userId });
+  if (!recruiterRow) throw new Error("Recruiter is missing.");
+  const recruiter = recruiterRow as unknown as UserDoc;
+  if (!(await isUserActive(recruiter))) {
+    if (recruiter.blocked) return { outcome: "blocked", reason: "user" };
+    if (await isCompanyBlocked(recruiter.companyId)) {
+      return { outcome: "blocked", reason: "company" };
+    }
+    return { outcome: "blocked", reason: "user" };
+  }
+
+  const companyId = String(recruiter.companyId);
+  const existing = await listCandidates(companyId, { includeBlocked: true });
   const duplicate = findDuplicate(input, existing);
   const now = Date.now();
 
   if (duplicate) {
+    if (duplicate.record.blocked) {
+      await captures.insertOne({
+        id: randomUUID(),
+        candidateId: duplicate.record.id,
+        outcome: "blocked",
+        reason: duplicate.reason,
+        userId,
+        createdAt: now,
+      });
+      return { outcome: "blocked", reason: "candidate" };
+    }
+
     const pick = (existingVal: string | undefined, incomingVal: string | undefined, max: number) => {
       const current = (existingVal ?? "").trim();
       return current ? existingVal! : (incomingVal ?? "").trim().slice(0, max);
@@ -198,19 +265,24 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
       userId,
       createdAt: now,
     });
-    await ledgers.updateOne({ userId }, { $inc: { saved: 1 } });
 
     return {
       outcome: "duplicate",
       reason: duplicate.reason,
       candidate: { ...duplicate.record, ...enrichedFields },
-      ledger: await readLedger(userId),
     };
   }
 
-  const current = await readLedger(userId);
-  if (current.balance < 1) {
-    return { outcome: "no_credits", ledger: current };
+  if (await matchesBlockedIdentity(companyId, input)) {
+    await captures.insertOne({
+      id: randomUUID(),
+      candidateId: null,
+      outcome: "blocked",
+      reason: "identity",
+      userId,
+      createdAt: now,
+    });
+    return { outcome: "blocked", reason: "candidate" };
   }
 
   const candidate: CandidateRecord = {
@@ -231,7 +303,8 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     certifications: (input.certifications ?? "").trim().slice(0, 3000),
     languages: (input.languages ?? "").trim().slice(0, 1000),
     rawText: (input.rawText ?? "").trim().slice(0, 60000),
-    companyId: recruiter.companyId,
+    companyId,
+    blocked: false,
     createdAt: now,
   };
 
@@ -244,9 +317,8 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     userId,
     createdAt: now,
   });
-  await ledgers.updateOne({ userId }, { $inc: { balance: -1, used: 1 } });
 
-  return { outcome: "saved", candidate, ledger: await readLedger(userId) };
+  return { outcome: "saved", candidate };
 }
 
 export async function recentCaptures(companyId: string, limit = 8) {
@@ -266,4 +338,42 @@ export async function recentCaptures(companyId: string, limit = 8) {
     candidate: people.find((person) => person.id === capture.candidateId) ?? null,
     recruiterName: capture.userId ? (names.get(capture.userId) ?? "Recruiter") : "Earlier import",
   }));
+}
+
+export async function syncBlockedIdentitiesForCandidate(candidate: CandidateRecord) {
+  const db = await getMongoDb();
+  const blocked = db.collection("blockedIdentities");
+  const email = normalizeEmail(candidate.email);
+  const phone = normalizePhone(candidate.phone);
+  const ops = [];
+  if (email) {
+    ops.push(
+      blocked.updateOne(
+        { companyId: candidate.companyId, email },
+        { $set: { companyId: candidate.companyId, email, createdAt: Date.now() } },
+        { upsert: true },
+      ),
+    );
+  }
+  if (phone.length >= 7) {
+    ops.push(
+      blocked.updateOne(
+        { companyId: candidate.companyId, phone },
+        { $set: { companyId: candidate.companyId, phone, createdAt: Date.now() } },
+        { upsert: true },
+      ),
+    );
+  }
+  await Promise.all(ops);
+}
+
+export async function removeBlockedIdentitiesForCandidate(candidate: CandidateRecord) {
+  const db = await getMongoDb();
+  const blocked = db.collection("blockedIdentities");
+  const email = normalizeEmail(candidate.email);
+  const phone = normalizePhone(candidate.phone);
+  const ops = [];
+  if (email) ops.push(blocked.deleteOne({ companyId: candidate.companyId, email }));
+  if (phone.length >= 7) ops.push(blocked.deleteOne({ companyId: candidate.companyId, phone }));
+  await Promise.all(ops);
 }

@@ -1,16 +1,13 @@
 @echo off
-title Clear Keel candidates
+setlocal
 cd /d "%~dp0"
 
-echo Clearing saved candidates and resetting credits...
-node scripts\clear-candidates.js
+echo Clearing saved candidates (users and companies are kept)...
+node scripts/clear-candidates.js
 if errorlevel 1 (
-  echo.
-  echo Failed to clear candidates and reset credits.
-  pause
+  echo Failed to clear candidates.
   exit /b 1
 )
 
-echo.
-echo Candidates cleared and credits reset.
-pause
+echo Candidates cleared.
+endlocal

@@ -16,6 +16,10 @@ export function signatureMatches(secret: string, body: string, header: string) {
   return timingSafeEqual(left, right);
 }
 
+export function companyInboxUrl(companyId: string) {
+  return `http://127.0.0.1:4187/api/webhook-inbox/${encodeURIComponent(companyId)}`;
+}
+
 export function webhookUrlError(url: string) {
   if (!url) return "Add a webhook URL first.";
   let parsed: URL;
@@ -44,15 +48,17 @@ export async function deliverCandidates(
   const db = await getMongoDb();
   const company = await db.collection("companies").findOne({ id: companyId });
   if (!company) throw new Error("Company is missing.");
-  const urlError = webhookUrlError(company.webhookUrl);
-  if (urlError) return { ok: false as const, message: urlError };
+  const url = companyInboxUrl(companyId);
+  if (company.webhookUrl !== url) {
+    await db.collection("companies").updateOne({ id: companyId }, { $set: { webhookUrl: url } });
+  }
 
   const body = JSON.stringify(payload);
   const signature = signBody(company.webhookSecret, body);
   let statusCode = 0;
   let detail = "";
   try {
-    const response = await fetch(company.webhookUrl, {
+    const response = await fetch(url, {
       method: "POST",
       headers: {
         "content-type": "application/json",

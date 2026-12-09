@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 export default async function DeskLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   return (
-    <DeskShell name={user.name} role={user.role}>
+    <DeskShell name={user.name}>
       {children}
     </DeskShell>
   );

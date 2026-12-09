@@ -15,7 +15,7 @@ export default async function BoardPage() {
     <div className="flex flex-col gap-6">
       <div>
         <p className="text-sm text-muted-foreground">Sample board</p>
-        <h1 className="text-2xl font-semibold tracking-tight">Two profiles, one credit decision</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Sample profiles on the board</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           This board stands in for a job board. Keel Assist reads the open profile after you confirm the save. It does not log into Dice, Monster, LinkedIn, or Naukri.
         </p>

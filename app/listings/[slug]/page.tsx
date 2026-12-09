@@ -7,9 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 const messages: Record<string, string> = {
-  saved: "Saved to the shared Northwind desk. One of your credits was spent.",
-  duplicate: "Already in the company database. Your credit was not spent.",
-  no_credits: "Your credit balance is empty. Nothing was saved.",
+  saved: "Saved to the shared company desk.",
+  duplicate: "Already in the company database. Notes were merged.",
+  blocked: "This candidate or account is blocked. Nothing was saved.",
   invalid: "That profile could not be saved.",
 };
 

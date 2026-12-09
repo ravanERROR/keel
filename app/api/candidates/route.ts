@@ -8,6 +8,9 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
+  if (!user.companyId) {
+    return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
+  }
   return NextResponse.json({ ok: true, candidates: await listCandidates(user.companyId) });
 }
 
@@ -39,7 +42,7 @@ export async function PATCH(request: Request) {
 
   const db = await getMongoDb();
   const existing = await db.collection("candidates").findOne({ id });
-  if (!existing || existing.companyId !== user.companyId) {
+  if (!user.companyId || !existing || existing.companyId !== user.companyId) {
     return NextResponse.json(
       { ok: false, error: "not_found", message: "No candidate with that id." },
       { status: 404 },

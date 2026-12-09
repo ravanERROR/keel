@@ -5,9 +5,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { hashPassword } from "./passwords";
 
 export const NORTHWIND_ID = "northwind";
-const ADMIN_EMAIL = "rina@northwind.example";
+const SUPER_ADMIN_EMAIL = "rina@northwind.example";
 const RECRUITER_EMAIL = "dev@northwind.example";
-const LOCAL_INBOX = "http://127.0.0.1:4187/api/webhook-inbox";
 
 const globalMongo = globalThis as unknown as {
   keelMongoClient?: MongoClient;
@@ -40,51 +39,64 @@ export async function getMongoDb() {
 async function seedDatabase(db: Db) {
   const companies = db.collection("companies");
   const users = db.collection("users");
-  const ledgers = db.collection("recruiterLedgers");
   const candidates = db.collection("candidates");
+  const blockedIdentities = db.collection("blockedIdentities");
 
   await Promise.all([
     companies.createIndex({ id: 1 }, { unique: true }),
     users.createIndex({ id: 1 }, { unique: true }),
     users.createIndex({ email: 1 }, { unique: true }),
-    ledgers.createIndex({ userId: 1 }, { unique: true }),
+    users.createIndex({ companyId: 1 }),
     candidates.createIndex({ id: 1 }, { unique: true }),
     candidates.createIndex({ companyId: 1, email: 1 }),
+    blockedIdentities.createIndex({ companyId: 1, email: 1 }),
+    blockedIdentities.createIndex({ companyId: 1, phone: 1 }),
   ]);
+
+  await users.updateMany({ role: "admin" }, { $set: { role: "super_admin" } });
 
   await companies.updateOne(
     { id: NORTHWIND_ID },
     {
+      $set: {
+        blocked: false,
+        webhookUrl: `http://127.0.0.1:4187/api/webhook-inbox/${NORTHWIND_ID}`,
+      },
       $setOnInsert: {
         id: NORTHWIND_ID,
         name: "Northwind Staffing",
-        webhookUrl: LOCAL_INBOX,
         webhookSecret: randomBytes(24).toString("hex"),
       },
     },
     { upsert: true },
   );
 
-  const adminApiToken = randomBytes(24).toString("hex");
-  const admin = await users.findOne({ email: ADMIN_EMAIL });
-  const adminId = admin?.id ?? randomUUID();
+  const companyRows = await companies.find({}).toArray();
+  for (const company of companyRows) {
+    const webhookUrl = `http://127.0.0.1:4187/api/webhook-inbox/${company.id}`;
+    if (company.webhookUrl !== webhookUrl) {
+      await companies.updateOne({ id: company.id }, { $set: { webhookUrl } });
+    }
+  }
+
+  const superAdmin = await users.findOne({ email: SUPER_ADMIN_EMAIL });
+  const superAdminId = superAdmin?.id ?? randomUUID();
   await users.updateOne(
-    { email: ADMIN_EMAIL },
+    { email: SUPER_ADMIN_EMAIL },
     {
-      $set: { companyId: NORTHWIND_ID, role: "admin", name: "Rina Kapoor" },
+      $set: {
+        role: "super_admin",
+        name: "Rina Kapoor",
+        blocked: false,
+      },
+      $unset: { companyId: "" },
       $setOnInsert: {
-        id: adminId,
-        email: ADMIN_EMAIL,
+        id: superAdminId,
+        email: SUPER_ADMIN_EMAIL,
         passwordHash: hashPassword("keel-demo"),
-        apiToken: adminApiToken,
+        apiToken: randomBytes(24).toString("hex"),
       },
     },
-    { upsert: true },
-  );
-
-  await ledgers.updateOne(
-    { userId: adminId },
-    { $setOnInsert: { userId: adminId, balance: 40, used: 0, saved: 0, alertThreshold: 8 } },
     { upsert: true },
   );
 
@@ -93,7 +105,12 @@ async function seedDatabase(db: Db) {
   await users.updateOne(
     { email: RECRUITER_EMAIL },
     {
-      $set: { companyId: NORTHWIND_ID, role: "recruiter", name: "Dev Shah" },
+      $set: {
+        companyId: NORTHWIND_ID,
+        role: "recruiter",
+        name: "Dev Shah",
+        blocked: false,
+      },
       $setOnInsert: {
         id: recruiterId,
         email: RECRUITER_EMAIL,
@@ -103,15 +120,14 @@ async function seedDatabase(db: Db) {
     },
     { upsert: true },
   );
-  await ledgers.updateOne(
-    { userId: recruiterId },
-    { $setOnInsert: { userId: recruiterId, balance: 3, used: 0, saved: 0, alertThreshold: 3 } },
-    { upsert: true },
-  );
 
   await candidates.updateMany(
     { $or: [{ companyId: { $exists: false } }, { companyId: "" }] },
     { $set: { companyId: NORTHWIND_ID } },
+  );
+  await candidates.updateMany(
+    { blocked: { $exists: false } },
+    { $set: { blocked: false } },
   );
 
   const knownProfiles = [

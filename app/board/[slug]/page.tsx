@@ -7,9 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 const messages: Record<string, string> = {
-  saved: "Saved to the desk. One credit was spent.",
-  duplicate: "Already in your database. The credit was not spent.",
-  no_credits: "The desk is out of credits. Nothing was saved.",
+  saved: "Saved to the shared company desk.",
+  duplicate: "Already in your company database. Notes were merged.",
+  blocked: "This candidate or account is blocked. Nothing was saved.",
   invalid: "That profile could not be saved.",
 };
 
@@ -114,13 +114,13 @@ export default async function ProfilePage({
           id="notes"
           name="notes"
           rows={3}
-          placeholder="Optional. A duplicate appends this note instead of spending a credit."
+          placeholder="Optional. A duplicate appends this note to the existing profile."
           className="rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm"
         />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <Button type="submit">Save from this tab</Button>
           <p className="text-sm text-muted-foreground">
-            Review the profile first. A duplicate keeps the credit and still stores the note.
+            Review the profile first. A duplicate merges the note without a new profile row.
           </p>
         </div>
       </form>

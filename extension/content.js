@@ -194,7 +194,7 @@
         </details>
         <label>Note<textarea id="notes" placeholder="Optional. Syncs onto the candidate."></textarea></label>
         <button id="save" type="button">Save to desk</button>
-        <p class="status" id="status">Review the parsed card, then save. A duplicate keeps your credit.</p>
+        <p class="status" id="status">Review the parsed card, then save. A duplicate merges notes only.</p>
         <div class="token-error" id="token-error" style="display:none">
           <strong id="token-error-title"></strong>
           <span id="token-error-msg"></span>
@@ -385,7 +385,6 @@
           }
           return;
         }
-        const alert = response.alert || response.ledger?.alert ? " Credit alert: balance is at threshold." : "";
         if (response.outcome === "duplicate") {
           const reasons = {
             email: "email",
@@ -395,13 +394,13 @@
             fuzzy_name: "a very similar name",
           };
           const prefix = isAuto ? "⚡ Auto-check: " : "";
-          if (isAuto) showToast(`${name} profile already saved${alert ? `.${alert}` : ""}`);
-          status.textContent = `${prefix}Already in company database (${reasons[response.reason] || "a match"}). Your credit was kept.${alert}`;
+          if (isAuto) showToast(`${name} profile already on desk`);
+          status.textContent = `${prefix}Already in company database (${reasons[response.reason] || "a match"}). Notes merged.`;
           return;
         }
-        if (isAuto) showToast(`${name} profile saved${alert ? `.${alert}` : ""}`);
+        if (isAuto) showToast(`${name} profile saved`);
         const prefix = isAuto ? "⚡ Auto-saved: " : "Saved: ";
-        status.textContent = `${prefix}${response.candidate?.fullName ?? "the profile"}. One credit spent. (${response.ledger?.balance ?? ""} left).${alert}`;
+        status.textContent = `${prefix}${response.candidate?.fullName ?? "the profile"} is on the company desk.`;
       });
     }
 

@@ -6,11 +6,9 @@ import { DeskNav } from "./desk-nav";
 
 export function DeskShell({
   name,
-  role,
   children,
 }: {
   name: string;
-  role: string;
   children: React.ReactNode;
 }) {
   return (
@@ -27,7 +25,7 @@ export function DeskShell({
             </Link>
             <div className="flex items-center gap-3 text-sm">
               <span className="hidden text-muted-foreground sm:inline">
-                {name} · {role === "admin" ? "Admin" : "Recruiter"}
+                {name} · Recruiter
               </span>
               <form action={logoutAction}>
                 <Button type="submit" variant="outline" size="sm">

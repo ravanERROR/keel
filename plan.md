@@ -61,7 +61,7 @@ Recruiter flow:
 3. Open a profile on the in-app sample board (two seeded candidates, one of them already in the database).
 4. Extension shows name, email, phone, title, and source. Recruiter confirms Save.
 5. API normalizes email and phone, checks duplicates, then either inserts the candidate or returns "already in your database" with the existing record.
-6. Dashboard shows harvested count, duplicates blocked, credits used, and credits saved.
+6. Company dashboard shows harvested count, duplicates blocked, and team activity (no credit ledger).
 
 Dedup rules for v1, in order: exact email, exact normalized phone, then same normalized full name plus same source profile URL. Fuzzy name matching and ML record linkage wait for Phase 2.
 

@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Keel",
-  description: "Capture a candidate once, and keep the duplicate from spending a credit.",
+  description: "Capture candidates into a shared company desk and block duplicates before they double-book.",
 };
 
 export default function RootLayout({

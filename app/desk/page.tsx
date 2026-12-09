@@ -4,69 +4,58 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { DeskPageHeader } from "@/components/desk-page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth";
-import { getRecruiterLedger, listCandidates, recentCaptures } from "@/lib/capture";
+import { listCandidates, listTeam, recentCaptures } from "@/lib/capture";
 import { formatWhen, reasonLabel } from "@/lib/format";
-import { Ban, CircleDollarSign, Coins, Users } from "lucide-react";
+import { Ban, Users, UserRound, Layers } from "lucide-react";
 import { cn } from "cn";
 
 export default async function DeskPage() {
   const user = await requireUser();
-  const ledger = await getRecruiterLedger(user.id);
   const people = await listCandidates(user.companyId);
+  const team = await listTeam(user.companyId);
   const allCaptures = await recentCaptures(user.companyId, 1000);
   const activity = allCaptures.slice(0, 8);
   const harvested = allCaptures.filter((row) => row.capture.outcome === "saved").length;
   const blocked = allCaptures.filter((row) => row.capture.outcome === "duplicate").length;
+  const activeRecruiters = team.filter((member) => !member.blocked).length;
 
   const stats = [
     {
       label: "Profiles on desk",
       value: String(people.length),
       icon: Users,
-      hint: people.length === 1 ? "1 paid profile" : `${people.length} paid profiles`,
+      hint: "Shared across your company",
     },
     {
       label: "Resumes harvested",
       value: String(harvested),
-      icon: CircleDollarSign,
-      hint: "Saved with a credit",
+      icon: Layers,
+      hint: "All recruiters combined",
     },
     {
       label: "Duplicates blocked",
       value: String(blocked),
       icon: Ban,
-      hint: "Credit kept",
+      hint: "Company-wide",
     },
     {
-      label: "Credits remaining",
-      value: String(ledger.balance),
-      icon: Coins,
-      hint: `${ledger.used} used · ${ledger.saved} saved`,
+      label: "Active recruiters",
+      value: String(activeRecruiters),
+      icon: UserRound,
+      hint: `${team.length} on the team`,
     },
   ];
 
   const deskBlurb =
     people.length === 0
       ? "The desk is empty. Open the sample board and save a profile."
-      : `${people.length} profile${people.length === 1 ? "" : "s"} on the desk.`;
+      : `${people.length} profile${people.length === 1 ? "" : "s"} on the shared desk.`;
 
   return (
     <div className="flex flex-col gap-8">
-      {ledger.alert ? (
-        <p className="rounded-xl bg-destructive/10 px-4 py-3 text-sm leading-relaxed text-destructive ring-1 ring-destructive/20">
-          {ledger.balance} credits left. This desk alerts at {ledger.threshold}. Ask an admin before
-          the next paid view.
-        </p>
-      ) : null}
-
       <DeskPageHeader
-        title="Today on the desk"
-        description={
-          <>
-            {deskBlurb}{" "}
-            <span className="text-foreground/80">{ledger.balance} credits left.</span>
-          </>
-        }
+        title="Company desk"
+        description={deskBlurb}
         actions={
           <>
             <Link className={buttonVariants({ variant: "outline", size: "sm" })} href="/desk/candidates">
@@ -100,7 +89,7 @@ export default async function DeskPage() {
         <CardHeader>
           <CardTitle className="font-heading">Recent captures</CardTitle>
           <CardDescription>
-            Each save spends one credit. A duplicate blocks the view and keeps the credit.
+            Activity from every recruiter on this company desk. Duplicates merge notes without a new profile.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -112,7 +101,7 @@ export default async function DeskPage() {
                 <Link href="/board/marcus-hale" className="font-medium text-foreground underline">
                   Marcus Hale
                 </Link>{" "}
-                on the sample board and save him. Then try Priya Nair — she should be blocked.
+                on the sample board and save him. Then try Priya Nair — she should be blocked as a duplicate.
               </p>
             </div>
           ) : (
@@ -140,7 +129,7 @@ export default async function DeskPage() {
                     variant={capture.outcome === "saved" ? "default" : "secondary"}
                     className={cn("w-fit shrink-0")}
                   >
-                    {capture.outcome === "saved" ? "Saved · 1 credit" : "Blocked · credit kept"}
+                    {capture.outcome === "saved" ? "Saved" : "Duplicate blocked"}
                   </Badge>
                 </li>
               ))}
