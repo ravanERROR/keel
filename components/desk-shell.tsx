@@ -24,7 +24,7 @@ export function DeskShell({
               Keel
             </Link>
             <div className="flex items-center gap-3 text-sm">
-              <span className="hidden text-muted-foreground sm:inline">
+              <span className="hidden text-muted-foreground sm:inline" data-keel-user={name}>
                 {name} · Recruiter
               </span>
               <form action={logoutAction}>

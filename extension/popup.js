@@ -12,7 +12,14 @@ function showSignedInName() {
 
 chrome.storage.local.get({ autoSave: false }, (stored) => {
   if (autoSave) autoSave.checked = Boolean(stored.autoSave);
-  showSignedInName();
+});
+
+chrome.runtime.sendMessage({ type: "sync_signed_in" }, (result) => {
+  if (chrome.runtime.lastError) {
+    showSignedInName();
+    return;
+  }
+  status.textContent = String(result?.name || "").trim() || "Not signed in";
 });
 
 if (autoSave) {

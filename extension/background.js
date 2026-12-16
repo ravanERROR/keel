@@ -88,43 +88,109 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === UPDATE_ALARM) checkForUpdate(true);
 });
 
-const KEEL_TAB_URLS = [
-  "https://keelai-nine.vercel.app/*",
-  "http://127.0.0.1:4187/*",
-  "http://localhost:4187/*",
-  "https://keelpavan.com/*",
-  "https://*.keelpavan.com/*",
-  "http://keelpavan.com/*",
-  "http://*.keelpavan.com/*",
-];
+function isKeelUrl(raw) {
+  try {
+    const url = new URL(raw);
+    const host = url.hostname;
+    if (host === "keelai-nine.vercel.app") return true;
+    if (host.endsWith(".vercel.app") && host.startsWith("keelai")) return true;
+    if ((host === "localhost" || host === "127.0.0.1") && url.port === "4187") return true;
+    if (host === "keelpavan.com" || host.endsWith(".keelpavan.com")) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function keelTabsInOrder() {
+  const windows = await chrome.windows.getAll({ populate: true, windowTypes: ["normal"] });
+  const focused = windows.find((win) => win.focused) || windows[0];
+  const ordered = [];
+  const seen = new Set();
+  const push = (tab) => {
+    if (!tab?.id || !tab.url || seen.has(tab.id) || !isKeelUrl(tab.url)) return;
+    seen.add(tab.id);
+    ordered.push(tab);
+  };
+  for (const tab of focused?.tabs || []) {
+    if (tab.active) push(tab);
+  }
+  for (const tab of focused?.tabs || []) push(tab);
+  for (const win of windows) {
+    for (const tab of win.tabs || []) push(tab);
+  }
+  return ordered;
+}
+
+async function readPageSession(tabId) {
+  const [injected] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    func: () => {
+      const pageName = () => {
+        const marked = document.querySelector("[data-keel-user]");
+        const fromAttr = marked?.getAttribute("data-keel-user")?.trim();
+        if (fromAttr) return fromAttr;
+        for (const node of document.querySelectorAll("header span")) {
+          const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+          const match = text.match(/^(.+?) · (?:Recruiter|Super admin)$/);
+          if (match) return match[1].trim();
+        }
+        return "";
+      };
+      const name = pageName();
+      try {
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", "/api/extension/token", false);
+        xhr.withCredentials = true;
+        xhr.send();
+        if (xhr.status === 401) return { signedOut: !name, name };
+        if (xhr.status < 200 || xhr.status >= 300) return { ok: false, name };
+        const body = JSON.parse(xhr.responseText || "{}");
+        const token = String(body.token || "");
+        if (!token) return { ok: false, name };
+        return { ok: true, token, name: String(body.name || name || "").trim() };
+      } catch {
+        return { ok: false, name };
+      }
+    },
+  });
+  return injected?.result || { ok: false };
+}
 
 async function currentSignedInUser() {
-  const activeTabs = await chrome.tabs.query({
-    active: true,
-    currentWindow: true,
-    url: KEEL_TAB_URLS,
-  });
-  const otherTabs = await chrome.tabs.query({ url: KEEL_TAB_URLS });
-  const seen = new Set();
-  const keelTabs = [];
-  for (const tab of [...activeTabs, ...otherTabs]) {
-    if (!tab.id || seen.has(tab.id)) continue;
-    seen.add(tab.id);
-    keelTabs.push(tab);
-  }
+  const keelTabs = await keelTabsInOrder();
 
   let sawSignedOut = false;
+  let pageName = "";
   for (const tab of keelTabs) {
     try {
-      const result = await chrome.tabs.sendMessage(tab.id, { type: "sync_token" });
-      if (result?.ok && result.token) return result;
+      const result = await readPageSession(tab.id);
+      const name = String(result?.name || "").trim();
+      if (name) pageName = name;
+      const apiBase = new URL(tab.url).origin;
+      if (result?.ok && result.token) {
+        await chrome.storage.local.set({
+          token: result.token,
+          apiBase,
+          userName: name,
+        });
+        return { ok: true, token: result.token, apiBase, name };
+      }
       if (result?.signedOut) sawSignedOut = true;
     } catch {
-      // The Keel tab was opened before this extension version loaded.
+      // The page did not allow the extension to read the signed-in session.
     }
   }
 
-  if (sawSignedOut) return { signedOut: true };
+  if (pageName) {
+    await chrome.storage.local.set({ userName: pageName });
+    return { name: pageName, needsRefresh: true };
+  }
+  if (sawSignedOut) {
+    await chrome.storage.local.remove(["token", "userName"]);
+    return { signedOut: true };
+  }
   if (keelTabs.length > 0) return { needsRefresh: true };
   return null;
 }
@@ -188,6 +254,12 @@ async function openDashboard() {
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "check_update") {
     checkForUpdate(Boolean(message.force)).then(sendResponse);
+    return true;
+  }
+  if (message?.type === "sync_signed_in") {
+    currentSignedInUser().then((result) => {
+      sendResponse({ name: result?.name || "" });
+    });
     return true;
   }
   if (message?.type === "open_dashboard") {
