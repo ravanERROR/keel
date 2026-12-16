@@ -88,13 +88,68 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === UPDATE_ALARM) checkForUpdate(true);
 });
 
+const KEEL_TAB_URLS = [
+  "https://keelai-nine.vercel.app/*",
+  "http://127.0.0.1:4187/*",
+  "http://localhost:4187/*",
+  "https://keelpavan.com/*",
+  "https://*.keelpavan.com/*",
+  "http://keelpavan.com/*",
+  "http://*.keelpavan.com/*",
+];
+
+async function currentSignedInUser() {
+  const activeTabs = await chrome.tabs.query({
+    active: true,
+    currentWindow: true,
+    url: KEEL_TAB_URLS,
+  });
+  const otherTabs = await chrome.tabs.query({ url: KEEL_TAB_URLS });
+  const seen = new Set();
+  const keelTabs = [];
+  for (const tab of [...activeTabs, ...otherTabs]) {
+    if (!tab.id || seen.has(tab.id)) continue;
+    seen.add(tab.id);
+    keelTabs.push(tab);
+  }
+
+  let sawSignedOut = false;
+  for (const tab of keelTabs) {
+    try {
+      const result = await chrome.tabs.sendMessage(tab.id, { type: "sync_token" });
+      if (result?.ok && result.token) return result;
+      if (result?.signedOut) sawSignedOut = true;
+    } catch {
+      // The Keel tab was opened before this extension version loaded.
+    }
+  }
+
+  if (sawSignedOut) return { signedOut: true };
+  if (keelTabs.length > 0) return { needsRefresh: true };
+  return null;
+}
+
 async function openDashboard() {
   const stored = await chrome.storage.local.get({
     apiBase: DEFAULT_API_BASE,
     token: "",
   });
-  const token = String(stored.token || "").trim();
-  const apiBase = resolveApiBase(stored.apiBase);
+  const signedIn = await currentSignedInUser();
+  if (signedIn?.signedOut) {
+    return {
+      ok: false,
+      message: "Sign in on the Keel tab, then open the dashboard.",
+    };
+  }
+  if (signedIn?.needsRefresh) {
+    return {
+      ok: false,
+      message: "Refresh the Keel tab you are signed in on, then click Open Dashboard again.",
+    };
+  }
+
+  const token = String(signedIn?.token || stored.token || "").trim();
+  const apiBase = resolveApiBase(signedIn?.apiBase || stored.apiBase);
   if (!token) {
     return {
       ok: false,

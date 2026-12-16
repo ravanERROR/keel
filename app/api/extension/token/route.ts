@@ -18,5 +18,5 @@ export async function GET() {
     await db.collection("users").updateOne({ id: user.id }, { $set: { apiToken: token } });
   }
 
-  return NextResponse.json({ ok: true, token });
+  return NextResponse.json({ ok: true, token, name: user.name });
 }

@@ -1,41 +1,27 @@
-const apiBase = document.getElementById("apiBase");
 const autoSave = document.getElementById("autoSave");
 const status = document.getElementById("status");
 const updateStatus = document.getElementById("updateStatus");
 const updateButton = document.getElementById("updateButton");
 let updateUrl = "";
 
-chrome.storage.local.get({ apiBase: "", token: "", autoSave: false }, (stored) => {
-  apiBase.value = resolveApiBase(stored.apiBase);
-  if (autoSave) {
-    autoSave.checked = Boolean(stored.autoSave);
-  }
-  status.textContent = stored.token
-    ? "Connected to your signed-in Keel account."
-    : "Sign in on Keel. The extension connects automatically.";
+function showSignedInName() {
+  chrome.storage.local.get({ userName: "" }, (stored) => {
+    status.textContent = String(stored.userName || "").trim() || "Not signed in";
+  });
+}
+
+chrome.storage.local.get({ autoSave: false }, (stored) => {
+  if (autoSave) autoSave.checked = Boolean(stored.autoSave);
+  showSignedInName();
 });
 
 if (autoSave) {
   autoSave.addEventListener("change", () => {
     chrome.storage.local.set({ autoSave: autoSave.checked }, () => {
-      status.textContent = autoSave.checked
-        ? "Auto-save enabled. Profiles save automatically on open."
-        : "Auto-save disabled. Save manually using the card button.";
+      showSignedInName();
     });
   });
 }
-
-document.getElementById("save").addEventListener("click", () => {
-  chrome.storage.local.set(
-    {
-      apiBase: resolveApiBase(apiBase.value),
-      autoSave: autoSave ? autoSave.checked : false,
-    },
-    () => {
-      status.textContent = "Settings saved.";
-    },
-  );
-});
 
 chrome.runtime.sendMessage({ type: "check_update" }, (result) => {
   if (chrome.runtime.lastError || !result) {
@@ -60,20 +46,12 @@ updateButton.addEventListener("click", () => {
 });
 
 document.getElementById("openDashboard").addEventListener("click", () => {
-  chrome.storage.local.set(
-    {
-      apiBase: resolveApiBase(apiBase.value),
-      autoSave: autoSave ? autoSave.checked : false,
-    },
-    () => {
-      chrome.runtime.sendMessage({ type: "open_dashboard" }, (result) => {
-        if (chrome.runtime.lastError || !result?.ok) {
-          status.textContent =
-            result?.message || chrome.runtime.lastError?.message || "Could not open the dashboard.";
-          return;
-        }
-        status.textContent = result.name ? `Opening ${result.name}'s dashboard.` : "Opening your dashboard.";
-      });
-    },
-  );
+  chrome.runtime.sendMessage({ type: "open_dashboard" }, (result) => {
+    if (chrome.runtime.lastError || !result?.ok) {
+      status.textContent =
+        result?.message || chrome.runtime.lastError?.message || "Could not open the dashboard.";
+      return;
+    }
+    showSignedInName();
+  });
 });
