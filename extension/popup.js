@@ -1,5 +1,4 @@
 const apiBase = document.getElementById("apiBase");
-const token = document.getElementById("token");
 const autoSave = document.getElementById("autoSave");
 const status = document.getElementById("status");
 const updateStatus = document.getElementById("updateStatus");
@@ -8,10 +7,12 @@ let updateUrl = "";
 
 chrome.storage.local.get({ apiBase: "", token: "", autoSave: false }, (stored) => {
   apiBase.value = resolveApiBase(stored.apiBase);
-  token.value = stored.token;
   if (autoSave) {
     autoSave.checked = Boolean(stored.autoSave);
   }
+  status.textContent = stored.token
+    ? "Connected to your signed-in Keel account."
+    : "Sign in on Keel. The extension connects automatically.";
 });
 
 if (autoSave) {
@@ -25,17 +26,13 @@ if (autoSave) {
 }
 
 document.getElementById("save").addEventListener("click", () => {
-  const nextToken = token.value.trim();
   chrome.storage.local.set(
     {
       apiBase: resolveApiBase(apiBase.value),
-      token: nextToken,
       autoSave: autoSave ? autoSave.checked : false,
     },
     () => {
-      status.textContent = nextToken
-        ? "Settings saved."
-        : "Settings saved. (Note: Token is empty).";
+      status.textContent = "Settings saved.";
     },
   );
 });
@@ -66,7 +63,6 @@ document.getElementById("openDashboard").addEventListener("click", () => {
   chrome.storage.local.set(
     {
       apiBase: resolveApiBase(apiBase.value),
-      token: token.value.trim(),
       autoSave: autoSave ? autoSave.checked : false,
     },
     () => {

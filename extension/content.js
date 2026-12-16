@@ -380,9 +380,9 @@
           const isTokenError = response?.error === "invalid_token" || response?.error === "missing_token";
           if (isTokenError) {
             showTokenError(response.error === "missing_token"
-              ? "No token saved"
-              : "Token rejected by desk",
-              response?.message || "Open the extension popup and paste a fresh token from Keel Settings."
+              ? "Not connected"
+              : "Keel rejected this save",
+              response?.message || "Sign in on Keel so the extension can reconnect."
             );
           } else {
             status.classList.add("bad");

@@ -11,21 +11,20 @@ export default async function SettingsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Your extension token authenticates saves to the shared company desk.
+          Keel Assist connects to {user.name} while this browser is signed in. The access key stays hidden.
         </p>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Your extension token</CardTitle>
+          <CardTitle>Extension access</CardTitle>
           <CardDescription>
-            Paste this into Keel Assist. Saves are attributed to {user.name}.
+            Reset access if a browser should stop saving as {user.name}. The new key is not shown.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <p className="break-all rounded-lg bg-muted px-3 py-2 font-mono text-sm">{user.apiToken}</p>
+        <CardContent>
           <form action={rotateTokenAction}>
             <Button type="submit" variant="outline">
-              Rotate token
+              Reset extension access
             </Button>
           </form>
         </CardContent>

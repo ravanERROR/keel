@@ -37,7 +37,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error: "invalid_token",
-        message: "That token was rejected. Copy a fresh one from Keel Settings.",
+        message: "Sign in on Keel again so the extension can reconnect.",
       },
       { status: 401 },
     );

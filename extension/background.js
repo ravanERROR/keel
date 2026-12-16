@@ -98,7 +98,7 @@ async function openDashboard() {
   if (!token) {
     return {
       ok: false,
-      message: "Paste your token from Keel Settings, then open the dashboard.",
+      message: "Sign in on Keel first. The extension connects automatically.",
     };
   }
 
@@ -117,7 +117,7 @@ async function openDashboard() {
     if (!response.ok || !body?.ok || typeof body.url !== "string" || !body.url.startsWith(`${apiBase}/`)) {
       return {
         ok: false,
-        message: body?.message || "That token was rejected. Copy a fresh one from Keel Settings.",
+        message: body?.message || "Sign in on Keel again so the extension can reconnect.",
       };
     }
     await chrome.tabs.create({ url: body.url });
@@ -163,7 +163,7 @@ async function capture(profile) {
     return {
       ok: false,
       error: "missing_token",
-      message: "Paste the token from Keel Settings into this extension.",
+      message: "Sign in on Keel first. The extension connects automatically.",
     };
   }
 

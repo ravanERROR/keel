@@ -91,7 +91,7 @@ export default async function ProfilePage({
         className="rounded-xl border border-dashed px-4 py-4 text-sm text-muted-foreground"
       >
         Keel Assist is not connected in this browser. Load the unpacked extension from the{" "}
-        <code>extension</code> folder, paste the token from Settings, then reload this profile. You can also save from this signed-in tab.
+        <code>extension</code> folder and stay signed in, then reload this profile. You can also save from this signed-in tab.
       </div>
 
       <form action={saveFromDeskAction} className="flex max-w-xl flex-col gap-3">
