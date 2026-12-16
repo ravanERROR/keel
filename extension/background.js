@@ -1,6 +1,6 @@
 const GITHUB_REPOSITORY = "ravanERROR/keel";
 const UPDATE_ALARM = "keel-update-check";
-const DEFAULT_API_BASE = "http://127.0.0.1:4187";
+importScripts("api-base.js");
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 15000;
 
@@ -88,9 +88,55 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === UPDATE_ALARM) checkForUpdate(true);
 });
 
+async function openDashboard() {
+  const stored = await chrome.storage.local.get({
+    apiBase: DEFAULT_API_BASE,
+    token: "",
+  });
+  const token = String(stored.token || "").trim();
+  const apiBase = resolveApiBase(stored.apiBase);
+  if (!token) {
+    return {
+      ok: false,
+      message: "Paste your token from Keel Settings, then open the dashboard.",
+    };
+  }
+
+  try {
+    const response = await fetch(`${apiBase}/api/extension/session`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      credentials: "include",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.status === 404) {
+      await chrome.tabs.create({ url: `${apiBase}/desk` });
+      return { ok: true };
+    }
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body?.ok || typeof body.url !== "string" || !body.url.startsWith(`${apiBase}/`)) {
+      return {
+        ok: false,
+        message: body?.message || "That token was rejected. Copy a fresh one from Keel Settings.",
+      };
+    }
+    await chrome.tabs.create({ url: body.url });
+    return { ok: true, name: body.name };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "The desk did not respond.",
+    };
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "check_update") {
     checkForUpdate(Boolean(message.force)).then(sendResponse);
+    return true;
+  }
+  if (message?.type === "open_dashboard") {
+    openDashboard().then(sendResponse);
     return true;
   }
   if (message?.type !== "capture") return;
@@ -112,7 +158,7 @@ async function capture(profile) {
     token: "",
   });
   const token = String(stored.token || "").trim();
-  const apiBase = String(stored.apiBase || DEFAULT_API_BASE).trim().replace(/\/+$/, "");
+  const apiBase = resolveApiBase(stored.apiBase);
   if (!token) {
     return {
       ok: false,

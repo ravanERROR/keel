@@ -1,13 +1,18 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { requireUser } from "@/lib/auth";
 import { getMongoDb } from "@/lib/db";
 import { SAMPLE_PROFILES } from "@/lib/sample-profiles";
 
 export default async function BoardPage() {
+  const user = await requireUser();
   const db = await getMongoDb();
   const saved = await db
     .collection("candidates")
-    .find({ email: { $in: SAMPLE_PROFILES.map((profile) => profile.email) } })
+    .find({
+      companyId: user.companyId,
+      email: { $in: SAMPLE_PROFILES.map((profile) => profile.email) },
+    })
     .project({ email: 1 })
     .toArray();
   const onDesk = new Set(saved.map((row) => String(row.email ?? "").trim().toLowerCase()));

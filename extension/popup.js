@@ -7,22 +7,7 @@ const updateButton = document.getElementById("updateButton");
 let updateUrl = "";
 
 chrome.storage.local.get({ apiBase: "", token: "", autoSave: false }, (stored) => {
-  if (stored.apiBase) {
-    apiBase.value = stored.apiBase;
-  } else {
-    // If not set yet, check if current tab is a Keel instance on port 4187
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      const url = tabs[0]?.url;
-      if (url) {
-        try {
-          const parsed = new URL(url);
-          if (parsed.port === "4187") {
-            apiBase.value = parsed.origin;
-          }
-        } catch {}
-      }
-    });
-  }
+  apiBase.value = resolveApiBase(stored.apiBase);
   token.value = stored.token;
   if (autoSave) {
     autoSave.checked = Boolean(stored.autoSave);
@@ -43,7 +28,7 @@ document.getElementById("save").addEventListener("click", () => {
   const nextToken = token.value.trim();
   chrome.storage.local.set(
     {
-      apiBase: apiBase.value.trim() || "http://127.0.0.1:4187",
+      apiBase: resolveApiBase(apiBase.value),
       token: nextToken,
       autoSave: autoSave ? autoSave.checked : false,
     },
@@ -78,6 +63,21 @@ updateButton.addEventListener("click", () => {
 });
 
 document.getElementById("openDashboard").addEventListener("click", () => {
-  const base = (apiBase.value.trim() || "http://127.0.0.1:4187").replace(/\/$/, "");
-  chrome.tabs.create({ url: `${base}/desk` });
+  chrome.storage.local.set(
+    {
+      apiBase: resolveApiBase(apiBase.value),
+      token: token.value.trim(),
+      autoSave: autoSave ? autoSave.checked : false,
+    },
+    () => {
+      chrome.runtime.sendMessage({ type: "open_dashboard" }, (result) => {
+        if (chrome.runtime.lastError || !result?.ok) {
+          status.textContent =
+            result?.message || chrome.runtime.lastError?.message || "Could not open the dashboard.";
+          return;
+        }
+        status.textContent = result.name ? `Opening ${result.name}'s dashboard.` : "Opening your dashboard.";
+      });
+    },
+  );
 });

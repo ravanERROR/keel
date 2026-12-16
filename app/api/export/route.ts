@@ -15,7 +15,7 @@ export async function GET() {
   return new NextResponse(csv, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
-      "content-disposition": 'attachment; filename="northwind-candidates.csv"',
+      "content-disposition": `attachment; filename="${user.companyId}-candidates.csv"`,
     },
   });
 }

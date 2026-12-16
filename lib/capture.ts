@@ -92,6 +92,17 @@ async function matchesBlockedIdentity(companyId: string, input: CaptureInput): P
   return false;
 }
 
+function sameCompany(companyId: string) {
+  return {
+    $or: [
+      { companyId },
+      { companyId: { $exists: false } },
+      { companyId: null },
+      { companyId: "" },
+    ],
+  };
+}
+
 export async function listCandidates(
   companyId: string,
   opts?: { includeBlocked?: boolean },
@@ -112,7 +123,11 @@ export async function recruiterCaptureStats(companyId: string, userIds: string[]
   const people = await listCandidates(companyId);
   const candidateIds = new Set(people.map((person) => person.id));
   const captures = await db.collection("captures")
-    .find({ userId: { $in: userIds }, candidateId: { $in: [...candidateIds] } })
+    .find({
+      userId: { $in: userIds },
+      candidateId: { $in: [...candidateIds] },
+      ...sameCompany(companyId),
+    })
     .toArray();
 
   const stats = new Map<string, RecruiterStats>();
@@ -209,6 +224,7 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
       await captures.insertOne({
         id: randomUUID(),
         candidateId: duplicate.record.id,
+        companyId,
         outcome: "blocked",
         reason: duplicate.reason,
         userId,
@@ -254,12 +270,13 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     };
 
     await candidates.updateOne(
-      { id: duplicate.record.id },
+      { id: duplicate.record.id, companyId },
       { $set: enrichedFields },
     );
     await captures.insertOne({
       id: randomUUID(),
       candidateId: duplicate.record.id,
+      companyId,
       outcome: "duplicate",
       reason: duplicate.reason,
       userId,
@@ -277,6 +294,7 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
     await captures.insertOne({
       id: randomUUID(),
       candidateId: null,
+      companyId,
       outcome: "blocked",
       reason: "identity",
       userId,
@@ -312,6 +330,7 @@ export async function captureProfile(userId: string, input: CaptureInput): Promi
   await captures.insertOne({
     id: randomUUID(),
     candidateId: candidate.id,
+    companyId,
     outcome: "saved",
     reason: null,
     userId,
@@ -328,7 +347,10 @@ export async function recentCaptures(companyId: string, limit = 8) {
   const people = await listCandidates(companyId);
   const candidateIds = new Set(people.map((person) => person.id));
   const captures = await db.collection("captures")
-    .find({ candidateId: { $in: [...candidateIds] } })
+    .find({
+      candidateId: { $in: [...candidateIds] },
+      ...sameCompany(companyId),
+    })
     .sort({ createdAt: -1 })
     .limit(limit)
     .toArray();

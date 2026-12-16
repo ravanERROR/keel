@@ -122,10 +122,6 @@ async function seedDatabase(db: Db) {
   );
 
   await candidates.updateMany(
-    { $or: [{ companyId: { $exists: false } }, { companyId: "" }] },
-    { $set: { companyId: NORTHWIND_ID } },
-  );
-  await candidates.updateMany(
     { blocked: { $exists: false } },
     { $set: { blocked: false } },
   );
@@ -136,10 +132,10 @@ async function seedDatabase(db: Db) {
     ["elena.voss@example.com", "SQL, Excel, Tableau", "Austin, TX"],
   ] as const;
   for (const [email, skills, location] of knownProfiles) {
-    const row = await candidates.findOne({ email });
+    const row = await candidates.findOne({ email, companyId: NORTHWIND_ID });
     if (!row) continue;
     await candidates.updateOne(
-      { email },
+      { id: row.id, companyId: NORTHWIND_ID },
       {
         $set: {
           skills: row.skills || skills,

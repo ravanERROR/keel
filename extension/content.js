@@ -252,9 +252,14 @@
 
     shadow.getElementById("desk-link")?.addEventListener("click", (e) => {
       e.preventDefault();
-      chrome.storage.local.get({ apiBase: "http://127.0.0.1:4187" }, (stored) => {
-        const base = String(stored.apiBase || "http://127.0.0.1:4187").replace(/\/$/, "");
-        window.open(`${base}/desk`, "_blank");
+      chrome.runtime.sendMessage({ type: "open_dashboard" }, (result) => {
+        if (chrome.runtime.lastError || !result?.ok) {
+          const linkStatus = shadow.getElementById("status");
+          if (linkStatus) {
+            linkStatus.textContent =
+              result?.message || chrome.runtime.lastError?.message || "Could not open the dashboard.";
+          }
+        }
       });
     });
 

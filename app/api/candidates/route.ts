@@ -49,7 +49,10 @@ export async function PATCH(request: Request) {
     );
   }
 
-  await db.collection("candidates").updateOne({ id }, { $set: { notes } });
+  await db.collection("candidates").updateOne(
+    { id, companyId: user.companyId },
+    { $set: { notes } },
+  );
   const updated = await db.collection("candidates").findOne({ id });
   return NextResponse.json({ ok: true, candidate: updated });
 }

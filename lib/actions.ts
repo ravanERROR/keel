@@ -56,7 +56,10 @@ export async function updateNotesAction(formData: FormData) {
   const db = await getMongoDb();
   const existing = await db.collection("candidates").findOne({ id });
   if (!existing || existing.companyId !== user.companyId) redirect("/desk/candidates");
-  await db.collection("candidates").updateOne({ id }, { $set: { notes } });
+  await db.collection("candidates").updateOne(
+    { id, companyId: user.companyId },
+    { $set: { notes } },
+  );
   revalidatePath(`/desk/candidates/${id}`);
   revalidatePath("/desk/candidates");
 }
@@ -205,7 +208,10 @@ export async function blockCandidateAction(formData: FormData) {
     companyId,
   });
   if (!candidate) redirect(`/admin/companies/${companyId}/candidates`);
-  await db.collection("candidates").updateOne({ id: candidateId }, { $set: { blocked: true } });
+  await db.collection("candidates").updateOne(
+    { id: candidateId, companyId },
+    { $set: { blocked: true } },
+  );
   await syncBlockedIdentitiesForCandidate({ ...candidate, blocked: true });
   revalidatePath(`/admin/companies/${companyId}/candidates`);
   revalidatePath("/desk/candidates");
@@ -221,7 +227,10 @@ export async function unblockCandidateAction(formData: FormData) {
     companyId,
   });
   if (!candidate) redirect(`/admin/companies/${companyId}/candidates`);
-  await db.collection("candidates").updateOne({ id: candidateId }, { $set: { blocked: false } });
+  await db.collection("candidates").updateOne(
+    { id: candidateId, companyId },
+    { $set: { blocked: false } },
+  );
   await removeBlockedIdentitiesForCandidate(candidate);
   revalidatePath(`/admin/companies/${companyId}/candidates`);
   revalidatePath("/desk/candidates");

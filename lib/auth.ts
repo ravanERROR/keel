@@ -25,18 +25,28 @@ function asUser(row: unknown): UserDoc {
   return row as unknown as UserDoc;
 }
 
-export async function createSession(userId: string) {
+export function dashboardPathForUser(user: Pick<UserDoc, "role">) {
+  return user.role === "super_admin" ? "/admin" : "/desk";
+}
+
+export async function createSession(
+  userId: string,
+  cookie?: { sameSite?: "lax" | "none"; secure?: boolean },
+) {
   const id = randomUUID();
   const expiresAt = Date.now() + FOURTEEN_DAYS * 1000;
   const db = await getMongoDb();
   await db.collection("sessions").insertOne({ id, userId, expiresAt });
+  const sameSite = cookie?.sameSite ?? "lax";
   const jar = await cookies();
   jar.set(COOKIE, id, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite,
+    secure: cookie?.secure ?? sameSite === "none",
     path: "/",
     maxAge: FOURTEEN_DAYS,
   });
+  return id;
 }
 
 export async function clearSession() {

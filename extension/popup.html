@@ -97,8 +97,8 @@
       </label>
       <span class="toggle-desc">Automatically saves candidates to Keel when viewing their profile.</span>
     </div>
-    <label for="apiBase">API base (or http://192.168.1.10:4187 on Wi-Fi)</label>
-    <input id="apiBase" value="http://127.0.0.1:4187" placeholder="http://192.168.1.10:4187" />
+    <label for="apiBase">API base</label>
+    <input id="apiBase" value="https://keelai-nine.vercel.app" placeholder="https://keelai-nine.vercel.app" />
     <label for="token">Token</label>
     <textarea id="token" placeholder="Paste the desk token"></textarea>
     <button id="save" type="button">Save settings</button>
@@ -108,6 +108,7 @@
       <button id="updateButton" type="button" class="btn-secondary" hidden>View update</button>
     </div>
     <p id="status"></p>
+    <script src="api-base.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>
