@@ -5,10 +5,38 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$source = Join-Path $PSScriptRoot 'extension'
-$manifestPath = Join-Path $source 'manifest.json'
+function Find-LocalExtension {
+    $candidates = @()
+    if ($PSScriptRoot) {
+        $candidates += (Join-Path $PSScriptRoot 'extension')
+        $parent = Split-Path $PSScriptRoot -Parent
+        if ($parent) { $candidates += (Join-Path $parent 'extension') }
+    }
+    foreach ($candidate in $candidates) {
+        if (Test-Path (Join-Path $candidate 'manifest.json')) { return $candidate }
+    }
+    return $null
+}
+
+function Get-GitHubExtension {
+    Write-Host "Downloading Keel Assist from GitHub..."
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ("keel-assist-src-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $temp | Out-Null
+    $zip = Join-Path $temp "main.zip"
+    Invoke-WebRequest -UseBasicParsing -Headers @{ "User-Agent" = "Keel-Assist-Installer" } -Uri "https://codeload.github.com/ravanERROR/keel/zip/refs/heads/main" -OutFile $zip
+    Expand-Archive -Path $zip -DestinationPath (Join-Path $temp "src")
+    $manifest = Get-ChildItem (Join-Path $temp "src") -Recurse -Filter manifest.json | Where-Object {
+        $_.Directory.Name -eq "extension"
+    } | Select-Object -First 1
+    if (-not $manifest) { throw "The GitHub download did not include Keel Assist." }
+    return $manifest.Directory.FullName
+}
+
+$source = Find-LocalExtension
+if (-not $source) { $source = Get-GitHubExtension }
+$manifestPath = Join-Path $source "manifest.json"
 if (-not (Test-Path $manifestPath)) {
-    throw "Keel Assist files were not found next to this installer."
+    throw "Keel Assist files were not found."
 }
 
 $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
