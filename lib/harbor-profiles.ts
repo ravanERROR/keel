@@ -8,7 +8,7 @@ export const HARBOR_PROFILES = [
     location: "Austin, TX",
     source: "Harbor listings",
     summary:
-      "Analyst who rebuilt a staffing firm's weekly fill report. Harbor uses a different page shape than the sample board, so Keel Assist needs its own extractor.",
+      "Analyst who rebuilt a staffing firm's weekly fill report.",
     skills: ["SQL", "Excel", "Tableau"],
   },
 ];
